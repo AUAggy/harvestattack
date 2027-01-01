@@ -8,7 +8,7 @@
  * - Statements are narrowly scoped. A claim never asserts more than its source
  *   supports.
  * - "Reviewed" means a maintainer re-opened the primary source on the checked
- *   date. An overdue review does not prove a claim false; it is flagged.
+ *   date. An overdue review does not prove a claim false.
  * - Draft and announcement sources keep that status until a reviewer verifies
  *   a change.
  */
@@ -45,16 +45,18 @@ export interface Claim {
 }
 
 /**
- * The date the site's freshness labels are measured against: the content
- * release date. Move it forward at each content release, after re-reviewing
- * every claim that has come due. The registry tests fail if an active claim
- * is overdue as of this date, or if anything was checked after it, so a
- * release cannot ship with a lapsed review.
+ * The content release date. Move it forward at each content release, after
+ * re-reviewing every claim that has come due. The registry tests fail if an
+ * active claim is overdue as of this date, or if anything was checked after
+ * it, so a release cannot ship with a lapsed review.
  */
-export const CONTENT_DATE = "2026-10-15";
+export const CONTENT_DATE = "2027-01-01";
 
-/** Quarterly starting cadence per the freshness policy. */
-const nextQuarter = "2027-01-15";
+/**
+ * Internal reminder for maintainers. Pages show only the date a claim was
+ * checked, because that stays true however long the site is left alone.
+ */
+const nextReview = "2028-01-15";
 
 export const claims: Record<string, Claim> = {
   "fips-203-final": {
@@ -66,8 +68,8 @@ export const claims: Record<string, Claim> = {
     sourceIds: ["fips-203"],
     sourceType: "standard",
     applicability: "The standard itself. It does not say which products support it or how.",
-    reviewedDate: "2026-10-15",
-    reviewDueDate: nextQuarter,
+    reviewedDate: "2027-01-01",
+    reviewDueDate: nextReview,
   },
   "fips-204-final": {
     id: "fips-204-final",
@@ -78,8 +80,8 @@ export const claims: Record<string, Claim> = {
     sourceIds: ["fips-204"],
     sourceType: "standard",
     applicability: "The standard itself. Deployment depends on product and protocol support.",
-    reviewedDate: "2026-10-15",
-    reviewDueDate: nextQuarter,
+    reviewedDate: "2027-01-01",
+    reviewDueDate: nextReview,
   },
   "fips-205-final": {
     id: "fips-205-final",
@@ -90,8 +92,8 @@ export const claims: Record<string, Claim> = {
     sourceIds: ["fips-205"],
     sourceType: "standard",
     applicability: "The standard itself. Signature and key sizes differ from ML-DSA.",
-    reviewedDate: "2026-10-15",
-    reviewDueDate: nextQuarter,
+    reviewedDate: "2027-01-01",
+    reviewDueDate: nextReview,
   },
   "sp800-227-kem": {
     id: "sp800-227-kem",
@@ -102,20 +104,20 @@ export const claims: Record<string, Claim> = {
     sourceIds: ["sp-800-227", "nist-pqc-faq"],
     sourceType: "standard",
     applicability: "Guidance on KEM construction and use, not a deployment instruction.",
-    reviewedDate: "2026-10-15",
-    reviewDueDate: nextQuarter,
+    reviewedDate: "2027-01-01",
+    reviewDueDate: nextReview,
   },
   "hqc-selected-not-final": {
     id: "hqc-selected-not-final",
-    revision: 1,
+    revision: 2,
     statement:
-      "NIST selected HQC in March 2025 as a fifth algorithm for post-quantum encryption. A draft standard was expected later; selection is not a final FIPS standard.",
+      "NIST selected HQC in March 2025 as a fifth algorithm for post-quantum encryption. In October 2026 NIST described the FIPS that will specify it as under development. Selection is not a final standard.",
     purpose: "key-establishment",
-    sourceIds: ["hqc-selection"],
+    sourceIds: ["hqc-selection", "ir-8547"],
     sourceType: "announcement",
     applicability: "Standardization status only. No product support is implied.",
-    reviewedDate: "2026-10-15",
-    reviewDueDate: nextQuarter,
+    reviewedDate: "2027-01-01",
+    reviewDueDate: nextReview,
   },
   "openssl-3-5-mlkem": {
     id: "openssl-3-5-mlkem",
@@ -123,12 +125,12 @@ export const claims: Record<string, Claim> = {
     statement:
       "OpenSSL 3.5 (April 2025) includes ML-KEM and enables hybrid ML-KEM key agreement in TLS by default. Applications still choose their own TLS stack, negotiation, and provider configuration.",
     purpose: "key-establishment",
-    sourceIds: ["openssl-3-5"],
+    sourceIds: ["openssl-3-5", "openssl-3-5-news"],
     sourceType: "vendor-capability",
     applicability:
       "The OpenSSL library release. A system using OpenSSL must still negotiate and observe the connection to confirm use.",
-    reviewedDate: "2026-10-15",
-    reviewDueDate: nextQuarter,
+    reviewedDate: "2027-01-01",
+    reviewDueDate: nextReview,
   },
   "openssh-hybrid-kex": {
     id: "openssh-hybrid-kex",
@@ -140,8 +142,8 @@ export const claims: Record<string, Claim> = {
     sourceType: "vendor-capability",
     applicability:
       "OpenSSH key agreement. A specific server's enabled kex list and negotiated method require local observation.",
-    reviewedDate: "2026-10-15",
-    reviewDueDate: nextQuarter,
+    reviewedDate: "2027-01-01",
+    reviewDueDate: nextReview,
   },
   "aws-kms-mldsa-signing": {
     id: "aws-kms-mldsa-signing",
@@ -152,8 +154,8 @@ export const claims: Record<string, Claim> = {
     sourceIds: ["aws-kms-mldsa"],
     sourceType: "vendor-capability",
     applicability: "KMS key specifications. API use, region availability, and constraints should be confirmed in the service documentation.",
-    reviewedDate: "2026-10-15",
-    reviewDueDate: nextQuarter,
+    reviewedDate: "2027-01-01",
+    reviewDueDate: nextReview,
   },
   "aws-kms-pq-tls-telemetry": {
     id: "aws-kms-pq-tls-telemetry",
@@ -165,33 +167,8 @@ export const claims: Record<string, Claim> = {
     sourceType: "vendor-capability",
     applicability:
       "Transport to KMS endpoints. It does not describe a visitor's own application traffic or stored encryption.",
-    reviewedDate: "2026-10-15",
-    reviewDueDate: nextQuarter,
-  },
-  "aws-cloudhsm-mldsa": {
-    id: "aws-cloudhsm-mldsa",
-    revision: 1,
-    statement:
-      "AWS CloudHSM documents generating ML-DSA key pairs with the CloudHSM CLI, with SDK, cluster hardware, FIPS mode, and provider constraints recorded in its release documentation. An HSM protects key custody; it does not change what algorithms a connection negotiates.",
-    purpose: "key-custody",
-    sourceIds: ["aws-cloudhsm-mldsa"],
-    sourceType: "vendor-capability",
-    applicability:
-      "CloudHSM key generation and custody. Exact SDK versions, modes, and provider support must be rechecked in the linked pages before relying on them.",
-    reviewedDate: "2026-10-15",
-    reviewDueDate: nextQuarter,
-  },
-  "aws-transfer-pq-ssh": {
-    id: "aws-transfer-pq-ssh",
-    revision: 1,
-    statement:
-      "AWS Transfer Family documents post-quantum SSH security policies for SFTP endpoints. This covers key agreement policy on that product's endpoints only.",
-    purpose: "key-establishment",
-    sourceIds: ["aws-transfer-pq-ssh"],
-    sourceType: "vendor-capability",
-    applicability: "Transfer Family SFTP endpoints. It is not a statement about SSH elsewhere.",
-    reviewedDate: "2026-10-15",
-    reviewDueDate: nextQuarter,
+    reviewedDate: "2027-01-01",
+    reviewDueDate: nextReview,
   },
   "ir8547-draft-transition": {
     id: "ir8547-draft-transition",
@@ -199,11 +176,12 @@ export const claims: Record<string, Claim> = {
     statement:
       "NIST IR 8547 is an initial public draft about transitioning from classical algorithms. Its draft tables treat RSA-2048 (112-bit category) differently from P-256 (128-bit category) for deprecation and disallowance milestones. Drafts are not requirements, and the document does not set a private-sector deadline.",
     purpose: "general",
-    sourceIds: ["ir-8547"],
+    sourceIds: ["ir-8547-ipd"],
     sourceType: "policy",
-    applicability: "Draft transition thinking by NIST. Scope and dates may change before finalization.",
+    applicability: "The 2024 draft only. NIST replaced it with a final version in October 2026.",
     reviewedDate: "2026-10-15",
-    reviewDueDate: nextQuarter,
+    reviewDueDate: nextReview,
+    supersededBy: "ir8547-final-transition",
   },
   "nsm10-federal-scope": {
     id: "nsm10-federal-scope",
@@ -213,9 +191,49 @@ export const claims: Record<string, Claim> = {
     purpose: "general",
     sourceIds: ["nsm-10"],
     sourceType: "policy",
-    applicability: "US National Security Systems only. It does not set a deadline for the private sector.",
+    applicability: "US National Security Systems only. This was too narrow: NIST describes 2035 as the target for the whole federal migration.",
     reviewedDate: "2026-10-15",
-    reviewDueDate: nextQuarter,
+    reviewDueDate: nextReview,
+    supersededBy: "us-federal-migration-dates",
+  },
+  "ir8547-final-transition": {
+    id: "ir8547-final-transition",
+    revision: 1,
+    statement:
+      "NIST published the final IR 8547 in October 2026. Under NIST standards, the public-key algorithms a quantum computer could break, including RSA and elliptic-curve algorithms, become deprecated after 2030 and disallowed after 2035.",
+    purpose: "general",
+    sourceIds: ["ir-8547"],
+    sourceType: "policy",
+    applicability:
+      "Use of these algorithms under NIST standards and guidelines. It does not set a general deadline for private organizations.",
+    reviewedDate: "2027-01-01",
+    reviewDueDate: nextReview,
+  },
+  "us-federal-migration-dates": {
+    id: "us-federal-migration-dates",
+    revision: 1,
+    statement:
+      "National Security Memorandum 10 set 2035 as the target for completing the US federal migration. Executive Order 14412 (June 2026) sets earlier dates for federal high value assets and high impact systems: key establishment by 31 December 2030 and digital signatures by 31 December 2031.",
+    purpose: "general",
+    sourceIds: ["ir-8547", "eo-14412"],
+    sourceType: "policy",
+    applicability:
+      "US federal systems. The dates for high value assets and high impact systems exclude National Security Systems. The order also asks for a proposed rule covering some federal contractors. It sets no general deadline for private organizations.",
+    reviewedDate: "2027-01-01",
+    reviewDueDate: nextReview,
+  },
+  "cnsa2-nss-scope": {
+    id: "cnsa2-nss-scope",
+    revision: 1,
+    statement:
+      "CNSA 2.0 is the set of algorithms NSA selected to protect US National Security Systems. For public-key cryptography it names ML-KEM-1024 for key establishment and ML-DSA-87 for signing.",
+    purpose: "general",
+    sourceIds: ["nsa-cnsa2-profile"],
+    sourceType: "policy",
+    applicability:
+      "US National Security Systems. NSA says the suite will not suit every use and asks data owners to assess their own risk. It sets no general deadline for private organizations.",
+    reviewedDate: "2027-01-01",
+    reviewDueDate: nextReview,
   },
   "rfc5280-path-validation": {
     id: "rfc5280-path-validation",
@@ -226,8 +244,8 @@ export const claims: Record<string, Claim> = {
     sourceIds: ["rfc-5280"],
     sourceType: "standard",
     applicability: "X.509 PKI mechanics. It predates post-quantum algorithms; PQ algorithm identifiers are separate work.",
-    reviewedDate: "2026-10-15",
-    reviewDueDate: nextQuarter,
+    reviewedDate: "2027-01-01",
+    reviewDueDate: nextReview,
   },
   "rfc6960-ocsp": {
     id: "rfc6960-ocsp",
@@ -238,8 +256,8 @@ export const claims: Record<string, Claim> = {
     sourceIds: ["rfc-6960"],
     sourceType: "standard",
     applicability: "Status checking mechanics. Deployment and algorithm support vary.",
-    reviewedDate: "2026-10-15",
-    reviewDueDate: nextQuarter,
+    reviewedDate: "2027-01-01",
+    reviewDueDate: nextReview,
   },
   "cmvp-module-validation": {
     id: "cmvp-module-validation",
@@ -250,8 +268,8 @@ export const claims: Record<string, Claim> = {
     sourceIds: ["nist-cmvp"],
     sourceType: "standard",
     applicability: "Module validation evidence. It does not certify a deployment or an organization.",
-    reviewedDate: "2026-10-15",
-    reviewDueDate: nextQuarter,
+    reviewedDate: "2027-01-01",
+    reviewDueDate: nextReview,
   },
 };
 

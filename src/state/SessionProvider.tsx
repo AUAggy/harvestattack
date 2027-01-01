@@ -1,31 +1,19 @@
 /**
  * The session provider. It owns the reducer state, restores an opt-in saved
- * session on mount, and persists on every change while saving is enabled.
- * It lives apart from session.tsx so that module exports no components.
+ * session just after the first render, and persists on every change while
+ * saving is enabled. The first render never reads storage, so it matches the
+ * prerendered HTML. It lives apart from session.tsx so that module exports no
+ * components.
  */
-import { useEffect, useMemo, useReducer, type ReactNode } from "react";
-import { SessionContext, initialState, sessionReducer, type SessionState } from "./session";
+import { useEffect, useMemo, useReducer, useState, type ReactNode } from "react";
+import { SessionContext, initialState, restoreSession, sessionReducer, type SessionState } from "./session";
 
 const SESSION_STORAGE_KEY = "harvestattack-session-v1";
 
 function loadSavedState(): SessionState | null {
   try {
     const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as SessionState;
-    // Minimal shape validation. An incompatible record is ignored, not reinterpreted.
-    if (
-      parsed &&
-      typeof parsed === "object" &&
-      Array.isArray(parsed.flows) &&
-      Array.isArray(parsed.signingAssets) &&
-      Array.isArray(parsed.pkiReviews) &&
-      Array.isArray(parsed.actions) &&
-      parsed.scenario
-    ) {
-      return { ...initialState, ...parsed, saveOnThisDevice: true };
-    }
-    return null;
+    return raw ? restoreSession(JSON.parse(raw)) : null;
   } catch {
     return null;
   }
@@ -44,12 +32,20 @@ function persistState(state: SessionState): void {
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [state, dispatch] = useReducer(sessionReducer, initialState, (init) => loadSavedState() ?? init);
+  const [state, dispatch] = useReducer(sessionReducer, initialState);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    persistState(state);
-  }, [state]);
+    const saved = loadSavedState();
+    if (saved) dispatch({ type: "hydrate", state: saved });
+    setReady(true);
+  }, []);
 
-  const value = useMemo(() => ({ state, dispatch }), [state]);
+  // Wait for the load above, or the empty first state would erase the saved copy.
+  useEffect(() => {
+    if (ready) persistState(state);
+  }, [ready, state]);
+
+  const value = useMemo(() => ({ ready, state, dispatch }), [ready, state]);
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

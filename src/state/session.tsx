@@ -13,6 +13,7 @@ import {
   SCENARIO_BOUNDS,
   known,
   unknown,
+  validateScenario,
   type ScenarioInputs,
 } from "@/domain/model";
 import type {
@@ -81,7 +82,10 @@ const updateItem = <T extends { localId: string }>(items: T[], localId: string, 
 export function sessionReducer(state: SessionState, action: SessionAction): SessionState {
   switch (action.type) {
     case "set-scenario":
-      return { ...state, scenario: { ...state.scenario, ...action.scenario } };
+      return {
+        ...state,
+        scenario: validateScenario({ ...state.scenario, ...action.scenario }, state.scenario),
+      };
     case "reset-scenario":
       return { ...state, scenario: DEFAULT_SCENARIO };
     case "answer-check":
@@ -121,7 +125,48 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
   }
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Keep the items that are records with an id, and fill any missing field from an empty one. */
+function restoreItems<T extends { localId: string }>(value: unknown, empty: () => T): T[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item) => isRecord(item) && typeof item.localId === "string")
+    .map((item) => {
+      const template = empty();
+      const merged = { ...template, ...item } as T;
+      // A list field that came back as anything else would break the page that maps over it.
+      for (const key of Object.keys(template) as (keyof T)[]) {
+        const sameShape =
+          typeof merged[key] === typeof template[key] &&
+          Array.isArray(merged[key]) === Array.isArray(template[key]);
+        if (!sameShape) merged[key] = template[key];
+      }
+      return merged;
+    });
+}
+
+/**
+ * Rebuild a session from saved JSON. Storage can hold anything, including data
+ * from an older release, so every value is checked before the pages see it.
+ */
+export function restoreSession(saved: unknown): SessionState | null {
+  if (!isRecord(saved)) return null;
+  return {
+    scenario: validateScenario(isRecord(saved.scenario) ? saved.scenario : {}, DEFAULT_SCENARIO),
+    comprehension: isRecord(saved.comprehension) ? (saved.comprehension as SessionState["comprehension"]) : {},
+    flows: restoreItems(saved.flows, emptyFlow),
+    signingAssets: restoreItems(saved.signingAssets, emptySigningAsset),
+    pkiReviews: restoreItems(saved.pkiReviews, emptyPkiReview),
+    actions: restoreItems<WorksheetAction>(saved.actions, () => ({ localId: "", text: "" })),
+    saveOnThisDevice: true,
+  };
+}
+
 export interface SessionContextValue {
+  /** False until any saved session has been loaded, which happens just after the first render. */
+  ready: boolean;
   state: SessionState;
   dispatch: (action: SessionAction) => void;
 }

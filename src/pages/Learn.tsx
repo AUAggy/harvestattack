@@ -75,7 +75,12 @@ const STACK_ROWS: { fn: string; example: string; question: string }[] = [
 
 function ProtectionStack() {
   return (
-    <div className="max-w-full overflow-x-auto rounded-lg border border-border bg-white">
+    <div
+      role="region"
+      aria-label="The four jobs compared"
+      tabIndex={0}
+      className="max-w-full overflow-x-auto rounded-lg border border-border bg-white"
+    >
       <table className="w-full min-w-[42rem] text-left text-sm">
         <caption className="sr-only">
           The four jobs of a protection stack, with a teaching example and the
@@ -270,7 +275,7 @@ const GLOSSARY: GlossaryEntry[] = [
 export default function Learn() {
   return (
     <div className="container px-4 py-8 sm:px-6">
-      <div className="mx-auto max-w-[74ch]">
+      <div className="lg:grid lg:grid-cols-[minmax(0,74ch)_16rem] lg:justify-between lg:gap-x-12">
         <header>
           <p className="text-sm font-medium uppercase tracking-wide text-link">Concepts</p>
           <h1 className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">
@@ -284,10 +289,10 @@ export default function Learn() {
           </p>
         </header>
 
-        {/* Local table of contents. Navigation only, so it can hide on small screens. */}
+        {/* Beside the article on wide screens, above it on phones. */}
         <nav
           aria-label="On this page"
-          className="mt-8 hidden rounded-lg border border-border bg-white p-4 sm:block"
+          className="mt-8 border-y border-border py-4 lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-2 lg:self-start lg:border-y-0 lg:border-l lg:py-0 lg:pl-5"
         >
           <p className="text-sm font-semibold">On this page</p>
           <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm">
@@ -304,7 +309,7 @@ export default function Learn() {
           </ol>
         </nav>
 
-        <div className="mt-10 space-y-12">
+        <div className="mt-10 min-w-0 space-y-12">
           {/* ------------------------------------------------ 1. Protection stack */}
           <Section id="protection-stack" title="The protection stack">
             <p>
@@ -320,7 +325,7 @@ export default function Learn() {
               verifiers actually accept, and where the private keys actually live. Those
               are things you can check.
             </p>
-            <div className="rounded-lg border border-border bg-surface-1 p-4 text-sm leading-relaxed">
+            <div className="border-l-4 border-border pl-4 text-sm leading-relaxed">
               <p className="font-semibold">Two common mix-ups</p>
               <p className="mt-2">
                 An ML-KEM key does not replace AES for encrypting backups. ML-KEM
@@ -412,7 +417,7 @@ export default function Learn() {
               remain separate signature operations{" "}
               <ClaimRef id="openssh-hybrid-kex" label="OpenSSH" />.
             </p>
-            <div className="rounded-lg border border-border bg-surface-1 p-4 text-sm leading-relaxed">
+            <div className="border-l-4 border-border pl-4 text-sm leading-relaxed">
               <p className="font-semibold">What a hybrid does not do</p>
               <p className="mt-2">
                 A hybrid protects key establishment only. It is not a signature algorithm,
@@ -461,7 +466,7 @@ export default function Learn() {
             <p>
               A short factual baseline, because most planning confusion starts here.
             </p>
-            <dl className="space-y-4 rounded-lg border border-border bg-white p-4 text-sm leading-relaxed">
+            <dl className="space-y-4 border-y border-border py-4 text-sm leading-relaxed">
               <div>
                 <dt className="font-semibold">FIPS 203, 204, and 205: final</dt>
                 <dd className="mt-1 text-muted-foreground">
@@ -475,8 +480,8 @@ export default function Learn() {
                 <dt className="font-semibold">HQC: selected, not final</dt>
                 <dd className="mt-1 text-muted-foreground">
                   NIST selected HQC in March 2025 as a fifth algorithm for post-quantum
-                  encryption, with a draft standard expected later. Selection is not a
-                  final FIPS standard, and no product support follows from it{" "}
+                  encryption. In October 2026 its standard was still being written. Selection is
+                  not a final FIPS standard, and no product support follows from it{" "}
                   <ClaimRef id="hqc-selected-not-final" label="HQC selection" />.
                 </dd>
               </div>
@@ -489,12 +494,25 @@ export default function Learn() {
                 </dd>
               </div>
               <div>
-                <dt className="font-semibold">Transition drafts: drafts</dt>
+                <dt className="font-semibold">IR 8547: transition schedule, final</dt>
                 <dd className="mt-1 text-muted-foreground">
-                  NIST IR 8547 is an initial public draft about transitioning between
-                  algorithm generations. Drafts are not requirements, and it does not set
-                  a deadline for the private sector{" "}
-                  <ClaimRef id="ir8547-draft-transition" label="IR 8547" />.
+                  In October 2026 NIST set out when its own standards stop allowing today's
+                  public-key algorithms, including RSA and elliptic curves. They become deprecated
+                  after 2030, meaning still usable but at a risk the owner must accept, and
+                  disallowed after 2035{" "}
+                  <ClaimRef id="ir8547-final-transition" label="IR 8547" />.
+                </dd>
+              </div>
+              <div>
+                <dt className="font-semibold">US government rules</dt>
+                <dd className="mt-1 text-muted-foreground">
+                  The federal migration aims to finish by 2035, with earlier dates for the most
+                  sensitive federal systems{" "}
+                  <ClaimRef id="us-federal-migration-dates" label="federal dates" />. National
+                  Security Systems, which handle classified and military information, follow a
+                  separate NSA list of algorithms called CNSA 2.0{" "}
+                  <ClaimRef id="cnsa2-nss-scope" label="CNSA 2.0" />. These rules cover government systems and some of their suppliers. They set no
+                  general deadline for everyone else.
                 </dd>
               </div>
             </dl>
@@ -521,7 +539,7 @@ export default function Learn() {
             </p>
             <TrustPathFigure />
             <dl className="space-y-4 text-sm leading-relaxed">
-              <div className="rounded-lg border border-border bg-white p-4">
+              <div className="border-t border-border pt-3">
                 <dt className="font-semibold">(a) The CA signing key and issuer signatures</dt>
                 <dd className="mt-1 text-muted-foreground">
                   Each certificate carries an issuer signature made with the parent CA's
@@ -529,7 +547,7 @@ export default function Learn() {
                   managed key service, is its own custody question with its own lifecycle.
                 </dd>
               </div>
-              <div className="rounded-lg border border-border bg-white p-4">
+              <div className="border-t border-border pt-3">
                 <dt className="font-semibold">(b) The subject public key inside the certificate</dt>
                 <dd className="mt-1 text-muted-foreground">
                   This is the key the certificate holder will use. For a TLS server
@@ -537,7 +555,7 @@ export default function Learn() {
                   is not the CA's key, and it is not the traffic key.
                 </dd>
               </div>
-              <div className="rounded-lg border border-border bg-white p-4">
+              <div className="border-t border-border pt-3">
                 <dt className="font-semibold">(c) The application's authentication signature</dt>
                 <dd className="mt-1 text-muted-foreground">
                   During the handshake, the server signs transcript material with the
@@ -545,7 +563,7 @@ export default function Learn() {
                   This signature authenticates; it does not establish the traffic key.
                 </dd>
               </div>
-              <div className="rounded-lg border border-border bg-white p-4">
+              <div className="border-t border-border pt-3">
                 <dt className="font-semibold">(d) Negotiated key establishment</dt>
                 <dd className="mt-1 text-muted-foreground">
                   The client and server negotiate a key-establishment method, classical or
@@ -553,7 +571,7 @@ export default function Learn() {
                   signature algorithm authenticated the connection.
                 </dd>
               </div>
-              <div className="rounded-lg border border-border bg-white p-4">
+              <div className="border-t border-border pt-3">
                 <dt className="font-semibold">(e) Trust-anchor acceptance by the relying party</dt>
                 <dd className="mt-1 text-muted-foreground">
                   A chain is trusted because a relying party accepts its root. In private
@@ -626,7 +644,7 @@ export default function Learn() {
 
             <p className="text-sm text-muted-foreground">
               If this describes systems you run, the worksheet has a structured private-CA
-              review, and the actions page includes a certificate lifecycle exercise.{" "}
+              review, and the exercises include a certificate one.{" "}
               <Link
                 to="/assess#private-pki"
                 className="text-link underline decoration-dotted underline-offset-2 hover:decoration-solid"
@@ -635,10 +653,10 @@ export default function Learn() {
               </Link>{" "}
               or{" "}
               <Link
-                to="/act"
+                to="/act#exercise-pki"
                 className="text-link underline decoration-dotted underline-offset-2 hover:decoration-solid"
               >
-                see the evidence exercises
+                try the exercise
               </Link>
               .
             </p>
@@ -649,7 +667,7 @@ export default function Learn() {
             <p className="text-muted-foreground">
               Short definitions, in the sense this site uses them.
             </p>
-            <dl className="space-y-4 rounded-lg border border-border bg-white p-4 text-sm leading-relaxed">
+            <dl className="space-y-4 border-y border-border py-4 text-sm leading-relaxed">
               {GLOSSARY.map((entry) => (
                 <div key={entry.term}>
                   <dt className="font-semibold">{entry.term}</dt>
@@ -662,7 +680,7 @@ export default function Learn() {
           {/* ------------------------------------------------ Exit block */}
           <section
             aria-labelledby="concepts-next-heading"
-            className="rounded-lg border border-border bg-white p-4"
+            className="border-t border-border pt-4"
           >
             <h2 id="concepts-next-heading" className="text-sm font-semibold">
               Where to go next

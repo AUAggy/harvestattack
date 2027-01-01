@@ -80,7 +80,16 @@ function actionListLabel(action: WorksheetAction): string {
   return action.text.trim() || "Unlabeled action";
 }
 
+/**
+ * The selection starts from the records in the session, so build the page again
+ * once a saved session has loaded.
+ */
 export default function Share() {
+  const { ready } = useSession();
+  return <Briefing key={ready ? "ready" : "loading"} />;
+}
+
+function Briefing() {
   const { state } = useSession();
 
   // Selection is local to this page and starts from what the session holds.
@@ -187,21 +196,10 @@ export default function Share() {
           A brief you generate from your own selections
         </h1>
         <p className="mt-3 text-base leading-relaxed text-muted-foreground">
-          Choose the scenario and records to include, generate the preview, then copy, download, or
-          print it. The preview is a document you can hand to someone else. This page is not a scan
-          or an assessment of anything.
+          Choose what to include, generate the preview, then copy, download, or print it. It is
+          built in this browser from what you entered, and it says so at the top.
         </p>
       </header>
-
-      {/* Scope header: the boundary of the whole page, stated before anything else */}
-      <div className="mt-6 rounded-lg border border-border bg-white p-4">
-        <h2 className="text-sm font-semibold">Scope of this page</h2>
-        <p className="mt-1 text-sm leading-relaxed">
-          The site inspected nothing: it did not observe any network, scan any system, or verify any
-          claim in the preview. Everything below is built from what you enter and select, in this
-          browser.
-        </p>
-      </div>
 
       <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[340px_minmax(0,1fr)]">
         {/* Selection rail: visible in normal reading, removed from printouts */}

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
+import { PlanningAids } from "@/components/PlanningAids";
 import {
   CRYPTO_PURPOSE_LABELS,
   EVIDENCE_LEVEL_LABELS,
@@ -473,7 +474,7 @@ function SuggestionsPanel({
           {recordActionAdded ? "Added to actions" : "Add as action"}
         </button>
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-          Adds this record itself to the action list on the Actions page.
+          Adds this record itself to the action list in your briefing.
         </p>
       </div>
       <p aria-live="polite" className="sr-only">
@@ -1390,12 +1391,12 @@ export default function Assess() {
   const [path, setPath] = useState<Path>("confidentiality-flow");
   const [clearConfirming, setClearConfirming] = useState(false);
 
-  // The #private-pki deep link preselects the PKI path. Read once on mount.
+  // The #private-pki deep link preselects the PKI path. The id is on that
+  // choice below, so the link lands where the visitor can see what is selected.
+  const { hash } = useLocation();
   useEffect(() => {
-    if (window.location.hash === "#private-pki") {
-      setPath("private-pki");
-    }
-  }, []);
+    if (hash === "#private-pki") setPath("private-pki");
+  }, [hash]);
 
   const totalRecords = state.flows.length + state.signingAssets.length + state.pkiReviews.length;
 
@@ -1493,8 +1494,9 @@ export default function Assess() {
             {PATH_OPTIONS.map((option) => (
               <label
                 key={option.value}
+                id={option.value}
                 htmlFor={`path-${option.value}`}
-                className={`cursor-pointer rounded-lg border bg-white p-4 ${
+                className={`scroll-mt-20 cursor-pointer rounded-lg border bg-white p-4 ${
                   path === option.value ? "border-primary ring-1 ring-primary" : "border-border"
                 }`}
               >
@@ -1523,7 +1525,7 @@ export default function Assess() {
 
       {/* Empty state */}
       {totalRecords === 0 && (
-        <section aria-labelledby="empty-heading" className="mt-8 rounded-lg border border-border bg-white p-4">
+        <section aria-labelledby="empty-heading" className="mt-8 border-l-4 border-border pl-4">
           <h2 id="empty-heading" className="text-sm font-semibold">
             Your worksheet is empty
           </h2>
@@ -1537,6 +1539,8 @@ export default function Assess() {
       )}
 
       {path === "private-pki" ? <PkiSection /> : <AssetSection kind={path} />}
+
+      <PlanningAids />
 
       {/* Exits */}
       <section aria-labelledby="exit-heading" className="mt-10 rounded-lg border border-border bg-white p-4">
@@ -1554,7 +1558,7 @@ export default function Assess() {
             to="/act"
             className="rounded-md border border-border bg-white px-4 py-2 text-sm font-medium hover:bg-secondary"
           >
-            Turn evidence into actions
+            Practise on sample data
           </Link>
         </div>
       </section>

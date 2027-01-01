@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
-import { deriveScenario, formatMonth } from "@/domain/model";
+import { deriveScenario } from "@/domain/model";
 import Understand from "@/pages/Understand";
 import { DEFAULT_SCENARIO } from "@/state/session";
 import { SessionProvider } from "@/state/SessionProvider";
@@ -18,20 +18,19 @@ function renderLesson() {
 }
 
 function ledgerTable() {
-  return screen.getByRole("region", { name: "Item-by-item table" });
+  return screen.getByRole("region", { name: "Timeline as a table" });
 }
 
 function firstDataRow() {
   const rows = within(ledgerTable()).getAllByRole("row");
-  // Row 0 is the header row; the first cohort is transmitted at month 0 (Jan 2026).
+  // Row 0 is the header row; the first data row starts at Year 0.
   return rows[1];
 }
 
-function resultSentence(container: HTMLElement): string {
-  // The first polite live region on the page is the stable result sentence.
-  const p = container.querySelector("p[aria-live='polite']");
-  if (!p) throw new Error("Result sentence paragraph not found");
-  return p.textContent ?? "";
+function resultText(container: HTMLElement): string {
+  const region = container.querySelector("[aria-live='polite']");
+  if (!region) throw new Error("Result region not found");
+  return region.textContent ?? "";
 }
 
 /** Patch the setup.ts matchMedia mock so reduced motion reports as enabled. */
@@ -57,28 +56,51 @@ describe("Understand lesson", () => {
   it("renders the teaching-example label and its scope sentence", () => {
     renderLesson();
     expect(screen.getByText("This is a teaching example.")).toBeInTheDocument();
-    expect(
-      screen.getByText(/Someone recording everything on this path is assumed, never observed\./),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Each item keeps the protection it had on the day it was sent/)).toBeInTheDocument();
   });
 
-  it("states an overlap count that matches deriveScenario for the default assumptions", () => {
+  it("opens at the assumed attack and states the count the model derives", () => {
     const { container } = renderLesson();
-    const expected = deriveScenario(DEFAULT_SCENARIO, 0).overlapCount;
-    const noun = expected === 1 ? "1 example item sent before the migration must" : `${expected} example items sent before the migration must`;
-    expect(resultSentence(container)).toContain(noun);
+    const expected = deriveScenario(DEFAULT_SCENARIO, 60).overlapCount;
+    expect(expected).toBe(4);
+    expect(resultText(container)).toContain(`${expected} items are exposed`);
+    expect(screen.getByRole("heading", { name: "Move through time: Year 5" })).toBeInTheDocument();
+  });
+
+  it("groups identical items into one row each", () => {
+    renderLesson();
+    const rows = within(ledgerTable()).getAllByRole("row");
+    expect(rows.length).toBeLessThan(6);
+    expect(rows[1]).toHaveTextContent("Year 0 to Year 1.5 (4 items)");
+  });
+
+  it("lets a number be cleared and retyped, and settles on an allowed value", () => {
+    const { container } = renderLesson();
+    const box = screen.getByLabelText("Attack becomes possible, in years");
+    fireEvent.change(box, { target: { value: "" } });
+    // Clearing the box changes nothing yet: no snap to zero.
+    expect(box).toHaveValue(null);
+    expect(resultText(container)).toContain("Year 5");
+
+    fireEvent.change(box, { target: { value: "3" } });
+    expect(resultText(container)).toContain("Year 3");
+
+    fireEvent.change(box, { target: { value: "5000" } });
+    expect(resultText(container)).toContain("Year 3");
+    fireEvent.blur(box);
+    expect(box).toHaveValue(10);
   });
 
   it("shows Hybrid protection for the earliest cohorts after an instant cutover", () => {
     renderLesson();
-    // Default: migration duration 24, so month 0 traffic is classical.
+    // Default: the switch finishes in Year 2, so Year 0 traffic is classical.
     expect(firstDataRow()).toHaveTextContent("Classical");
 
-    const slider = screen.getByLabelText("Migration duration");
+    const slider = screen.getByLabelText("Migration finishes");
     fireEvent.change(slider, { target: { value: "0" } });
 
     // Cutover month becomes 0, so every cohort at or after month 0 is hybrid.
-    expect(screen.getByLabelText("Migration duration (months)")).toHaveValue(0);
+    expect(screen.getByLabelText("Migration finishes, in years")).toHaveValue(0);
     expect(firstDataRow()).toHaveTextContent("Hybrid");
     expect(firstDataRow()).not.toHaveTextContent("Classical");
   });
@@ -114,28 +136,30 @@ describe("Understand lesson", () => {
   it("plays with fake timers, stops on Pause, and leaves no interval behind", () => {
     vi.useFakeTimers();
     const { unmount } = renderLesson();
-    const viewMonthInput = screen.getByLabelText("View month number");
-    expect(viewMonthInput).toHaveValue(0);
+    const time = screen.getByLabelText("Point in time");
+    expect(time).toHaveValue("60");
 
+    // Playing from the opening view tells the story from the start.
     fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    expect(time).toHaveValue("0");
 
-    act(() => {
-      vi.advanceTimersByTime(2000); // Two 900 ms ticks: view month 0 -> 6 -> 12.
-    });
-    expect(viewMonthInput).toHaveValue(12);
-    expect(formatMonth(12)).toBe("Jan 2027");
+    // One step per act: each tick schedules the next after React renders it.
+    act(() => vi.advanceTimersByTime(900));
+    act(() => vi.advanceTimersByTime(900));
+    expect(time).toHaveValue("12");
 
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
-    expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
-
     act(() => {
-      vi.advanceTimersByTime(3000); // Wait well past the 900 ms interval.
+      vi.advanceTimersByTime(3000);
     });
-    expect(viewMonthInput).toHaveValue(12);
+    expect(time).toHaveValue("12");
     expect(vi.getTimerCount()).toBe(0);
 
+    fireEvent.click(screen.getByRole("button", { name: "Go to the attack" }));
+    expect(time).toHaveValue("60");
+
     unmount();
-    // The interval was already cleared on Pause: nothing may restart it.
+    // The timer was already cleared on Pause: nothing may restart it.
     expect(vi.getTimerCount()).toBe(0);
     expect(() => vi.advanceTimersByTime(10_000)).not.toThrow();
   });

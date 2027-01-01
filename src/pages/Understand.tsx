@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   COHORT_STEP_MONTHS,
   SCENARIO_BOUNDS,
+  clamp,
   deriveScenario,
+  formatDuration,
   formatMonth,
-  known,
 } from "@/domain/model";
 import { AssumptionsPanel } from "@/components/lesson/AssumptionsPanel";
 import { CohortTimeline } from "@/components/lesson/CohortTimeline";
@@ -15,29 +16,8 @@ import { ClaimRef } from "@/components/ClaimRef";
 
 const PLAY_STEP_MS = 900;
 
-function IconButton({
-  onClick,
-  children,
-  label,
-  disabled,
-}: {
-  onClick: () => void;
-  children: React.ReactNode;
-  label: string;
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={label}
-      className="rounded-md border border-border bg-white px-3 py-2 text-sm font-medium hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-40"
-    >
-      {children}
-    </button>
-  );
-}
+const BUTTON =
+  "rounded-md border border-border bg-white px-3 py-2 text-sm font-medium hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-40";
 
 /**
  * The lesson. One fixed long-lived-data example with assumed capture, a
@@ -50,10 +30,15 @@ export default function Understand() {
   const navigate = useNavigate();
   const scenario = state.scenario;
 
-  const [viewMonth, setViewMonth] = useState(0);
+  const firstMonth = scenario.includeHistoricalCohorts ? -SCENARIO_BOUNDS.historyBackMonths : 0;
+  const lastMonth = scenario.horizonMonths;
+  // The page opens at the assumed attack, where the result is visible, and
+  // follows that date until the visitor moves through time themselves.
+  const openingMonth =
+    scenario.attackAssumption.kind === "assumed" ? scenario.attackAssumption.month : lastMonth;
+  const [chosenMonth, setChosenMonth] = useState<number | null>(null);
+  const viewMonth = clamp(chosenMonth ?? openingMonth, firstMonth, lastMonth);
   const [playing, setPlaying] = useState(false);
-  const timerRef = useRef<number | null>(null);
-  const resultRef = useRef<HTMLParagraphElement>(null);
 
   const result = useMemo(() => deriveScenario(scenario, viewMonth), [scenario, viewMonth]);
 
@@ -62,35 +47,26 @@ export default function Understand() {
     setPlaying(false);
   }, [scenario]);
 
-  // Single cancellable timer. Pausing or unmounting always clears it.
+  // One timer per step. Pausing, leaving the page, or reaching the end clears it.
   useEffect(() => {
     if (!playing) return;
-    timerRef.current = window.setInterval(() => {
-      setViewMonth((current) => {
-        const next = current + COHORT_STEP_MONTHS;
-        if (next >= scenario.horizonMonths) {
-          setPlaying(false);
-          return scenario.horizonMonths;
-        }
-        return next;
-      });
-    }, PLAY_STEP_MS);
-    return () => {
-      if (timerRef.current !== null) window.clearInterval(timerRef.current);
-      timerRef.current = null;
-    };
-  }, [playing, scenario.horizonMonths]);
+    if (viewMonth >= lastMonth) {
+      setPlaying(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setChosenMonth(viewMonth + COHORT_STEP_MONTHS), PLAY_STEP_MS);
+    return () => window.clearTimeout(timer);
+  }, [playing, viewMonth, lastMonth]);
 
-  const restart = () => {
+  const goTo = (month: number | null) => {
     setPlaying(false);
-    setViewMonth(scenario.includeHistoricalCohorts ? -SCENARIO_BOUNDS.historyBackMonths : 0);
+    setChosenMonth(month);
   };
 
-  const step = (delta: number) => {
-    setPlaying(false);
-    setViewMonth((current) =>
-      Math.max(scenario.includeHistoricalCohorts ? -SCENARIO_BOUNDS.historyBackMonths : 0, Math.min(scenario.horizonMonths, current + delta)),
-    );
+  const togglePlay = () => {
+    // From the opening view, or from the end, play the whole story from the start.
+    if (!playing && (chosenMonth === null || viewMonth >= lastMonth)) setChosenMonth(firstMonth);
+    setPlaying(!playing);
   };
 
   const copyAssumptionsToWorksheet = () => {
@@ -102,50 +78,53 @@ export default function Understand() {
         : undefined;
     flow.lifetimeBasis = "Copied from the lesson example. Replace with your own evidence.";
     flow.knownAlgorithms =
-      "Lesson example: classical before cutover, hybrid (such as X25519MLKEM768) after.";
+      "Lesson example: classical before the switch, hybrid (such as X25519MLKEM768) after.";
     flow.nextAction = "Replace the illustrative assumptions with this flow's real endpoints and evidence.";
     dispatch({ type: "add-flow", asset: flow });
     navigate("/assess");
   };
 
-  // One honest sentence per result axis, in plain language.
-  const resultSentence = () => {
+  const resultText = (): { headline: string; detail: string } => {
     if (!scenario.assumeCapture) {
-      return "Recording is switched off in this example, so nothing is shown as recorded. That is a choice about the example, not evidence that nobody is recording.";
+      return {
+        headline: "Nothing is recorded in this example.",
+        detail:
+          "You switched recording off. That is a choice about the example, not evidence that nobody is recording.",
+      };
     }
-    if (!result.hasAssumedAttack) {
-      const recordedCount = result.cohorts.filter((c) => c.recorded).length;
-      return `At ${formatMonth(viewMonth)}, ${recordedCount} ${recordedCount === 1 ? "copy has" : "copies have"} been recorded so far. You have not assumed an attack within this horizon, so there is no attack date to compare against. That is a limit of the example, not evidence that the copies are safe.`;
+    if (scenario.attackAssumption.kind !== "assumed") {
+      const copies = result.cohorts.filter((c) => c.recorded).length;
+      return {
+        headline: `${copies} ${copies === 1 ? "copy" : "copies"} recorded by ${formatMonth(viewMonth)}.`,
+        detail:
+          "You have not chosen an attack date, so there is nothing to compare the copies against. That is a limit of the example, not evidence that they are safe.",
+      };
     }
-    const qLabel =
-      scenario.attackAssumption.kind === "assumed" ? formatMonth(scenario.attackAssumption.month) : "";
-    if (result.planningMargin.kind === "known" && result.overlapCount === 0 && result.overlapUnknownCount === 0) {
-      return `At ${formatMonth(viewMonth)}, no example item is both sent before the migration and still required to stay secret at ${qLabel}. Under your assumptions, nothing is exposed. That follows from the inputs you chose; it is not a general safety finding.`;
+    const attack = formatMonth(scenario.attackAssumption.month);
+    if (result.overlapUnknownCount > 0) {
+      return {
+        headline: `Unknown for ${result.overlapUnknownCount} ${result.overlapUnknownCount === 1 ? "item" : "items"}.`,
+        detail: `They were sent with classical protection before the assumed attack in ${attack}. Whether that exposes them depends on how long they must stay secret, which you have left unknown.`,
+      };
     }
     const count = result.overlapCount;
-    const countPart =
-      count === 1
-        ? `At ${formatMonth(viewMonth)}, 1 example item sent before the migration must still stay secret when the assumed attack arrives in ${qLabel}. Its only protection is the pre-migration kind, which the attack is assumed to break.`
-        : `At ${formatMonth(viewMonth)}, ${count} example items sent before the migration must still stay secret when the assumed attack arrives in ${qLabel}. Their only protection is the pre-migration kind, which the attack is assumed to break.`;
-    const unknownPart =
-      result.overlapUnknownCount > 0
-        ? ` ${result.overlapUnknownCount} more ${result.overlapUnknownCount === 1 ? "item cannot" : "items cannot"} be counted because an input is unknown.`
-        : "";
-    let marginPart = "";
-    if (result.planningMargin.kind === "known") {
-      const lifetime =
-        scenario.confidentialityLifetimeMonths.kind === "known"
-          ? scenario.confidentialityLifetimeMonths.value
-          : 0;
-      const deadline = formatMonth(result.cutoverMonth + lifetime);
-      const gap = Math.abs(result.planningMargin.value);
-      marginPart =
-        result.planningMargin.value < 0
-          ? ` An item sent at the last moment before the migration finished must stay secret until ${deadline}; the assumed attack date, ${qLabel}, is ${gap} months earlier.`
-          : ` An item sent at the last moment before the migration finished must stay secret until ${deadline}; the assumed attack date, ${qLabel}, is ${gap} months later.`;
+    if (count === 0) {
+      return {
+        headline: "Nothing is exposed under your assumptions.",
+        detail: `No item was both sent before the switch and still secret in ${attack}. That follows from the dates you chose. It is not a general safety finding.`,
+      };
     }
-    return `${countPart}${unknownPart}${marginPart} Migration protects later transmissions; it does not change copies already recorded.`;
+    const lifetime = scenario.confidentialityLifetimeMonths;
+    const last =
+      lifetime.kind === "known" && result.planningMargin.kind === "known" && result.planningMargin.value < 0
+        ? ` Data sent just before the switch must stay secret until ${formatMonth(result.cutoverMonth + lifetime.value)}, ${formatDuration(-result.planningMargin.value)} after the assumed attack.`
+        : "";
+    return {
+      headline: `${count} ${count === 1 ? "item is" : "items are"} exposed under your assumptions.`,
+      detail: `${count === 1 ? "It was" : "They were"} sent before the switch and must still be secret when the assumed attack arrives in ${attack}.${last} Finishing the migration protects later items. It does not change the copies already recorded.`,
+    };
   };
+  const { headline, detail } = resultText();
 
   const checkId = "migration-history";
   const checkAnswer = state.comprehension[checkId] ?? null;
@@ -158,109 +137,94 @@ export default function Understand() {
           Recorded copies keep their original protection
         </h1>
         <p className="mt-3 text-base leading-relaxed text-muted-foreground">
-          <strong className="font-semibold text-foreground">This is a teaching example.</strong> Someone
-          recording everything on this path is assumed, never observed. Each bar below is one item:
-          sent in a known month, and recorded with the protection it had that month. You set the
-          assumptions; the page shows what would follow from them.
+          <strong className="font-semibold text-foreground">This is a teaching example.</strong>{" "}
+          Suppose someone copies everything sent on one connection. Each item keeps the protection it
+          had on the day it was sent. You choose the dates, and the page shows what follows.
         </p>
       </header>
 
-      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="min-w-0 space-y-6">
+      {/* Phones read down the page: figure and result, then controls, then the rest. */}
+      <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:grid-rows-[auto_1fr]">
+        <div className="min-w-0 space-y-4">
           <CohortTimeline scenario={scenario} result={result} viewMonth={viewMonth} />
 
-          {/* Playback and view controls */}
+          <div aria-live="polite" className="border-l-4 border-caution py-1 pl-4">
+            <p className="text-xl font-semibold tracking-tight">{headline}</p>
+            <p className="mt-1 max-w-[72ch] leading-relaxed text-muted-foreground">{detail}</p>
+          </div>
+
           <section aria-labelledby="controls-heading" className="rounded-lg border border-border bg-white p-4">
             <h2 id="controls-heading" className="text-sm font-semibold">
-              View month
+              Move through time: {formatMonth(viewMonth)}
             </h2>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => (playing ? setPlaying(false) : setPlaying(true))}
-                aria-pressed={playing}
+                onClick={togglePlay}
                 className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
               >
                 {playing ? "Pause" : "Play"}
               </button>
-              <IconButton onClick={() => step(-COHORT_STEP_MONTHS)} label="Step back six months">
-                ◀ Step
-              </IconButton>
-              <IconButton onClick={() => step(COHORT_STEP_MONTHS)} label="Step forward six months">
-                Step ▶
-              </IconButton>
-              <IconButton onClick={restart} label="Restart playback at the first month">
-                Restart
-              </IconButton>
-              <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-                <label htmlFor="view-month" className="text-sm text-muted-foreground">
-                  View month
-                </label>
-                <input
-                  id="view-month"
-                  type="range"
-                  min={scenario.includeHistoricalCohorts ? -SCENARIO_BOUNDS.historyBackMonths : 0}
-                  max={scenario.horizonMonths}
-                  step={COHORT_STEP_MONTHS}
-                  value={viewMonth}
-                  onChange={(event) => {
-                    setPlaying(false);
-                    setViewMonth(Number(event.target.value));
-                  }}
-                  className="h-2 min-w-0 max-w-[10rem] flex-1 cursor-pointer appearance-none rounded-full bg-surface-3 accent-link"
-                />
-                <input
-                  id="view-month-number"
-                  type="number"
-                  min={scenario.includeHistoricalCohorts ? -SCENARIO_BOUNDS.historyBackMonths : 0}
-                  max={scenario.horizonMonths}
-                  value={viewMonth}
-                  aria-label="View month number"
-                  onChange={(event) => {
-                    setPlaying(false);
-                    const next = Number(event.target.value);
-                    if (!Number.isNaN(next)) {
-                      setViewMonth(
-                        Math.max(
-                          scenario.includeHistoricalCohorts ? -SCENARIO_BOUNDS.historyBackMonths : 0,
-                          Math.min(scenario.horizonMonths, next),
-                        ),
-                      );
-                    }
-                  }}
-                  className="w-16 rounded-md border border-input bg-white px-2 py-1 text-right font-mono text-sm"
-                />
-                <span className="w-20 font-mono text-sm" aria-hidden="true">
-                  {formatMonth(viewMonth)}
-                </span>
-              </div>
+              <button
+                type="button"
+                onClick={() => goTo(viewMonth - COHORT_STEP_MONTHS)}
+                disabled={viewMonth <= firstMonth}
+                aria-label="Back six months"
+                className={BUTTON}
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                onClick={() => goTo(viewMonth + COHORT_STEP_MONTHS)}
+                disabled={viewMonth >= lastMonth}
+                aria-label="Forward six months"
+                className={BUTTON}
+              >
+                Forward
+              </button>
+              {scenario.attackAssumption.kind === "assumed" && (
+                <button type="button" onClick={() => goTo(null)} className={BUTTON}>
+                  Go to the attack
+                </button>
+              )}
+              <input
+                type="range"
+                min={firstMonth}
+                max={lastMonth}
+                step={COHORT_STEP_MONTHS}
+                value={viewMonth}
+                aria-label="Point in time"
+                aria-valuetext={formatMonth(viewMonth)}
+                onChange={(event) => goTo(Number(event.target.value))}
+                className="h-2 min-w-[8rem] flex-1 cursor-pointer appearance-none rounded-full bg-surface-3 accent-link"
+              />
             </div>
-
-            {/* The stable result, announced after each deliberate change */}
-            <p
-              ref={resultRef}
-              aria-live="polite"
-              className="mt-4 rounded-md bg-surface-2 p-3 text-sm leading-relaxed"
-            >
-              {resultSentence()}
-            </p>
           </section>
+        </div>
 
+        <aside className="lg:sticky lg:top-20 lg:row-span-2 lg:self-start">
+          <div className="rounded-lg border border-border bg-white p-4">
+            <AssumptionsPanel scenario={scenario} dispatch={dispatch} />
+          </div>
+        </aside>
+
+        <div className="min-w-0 space-y-6">
           <CohortLedger result={result} viewMonth={viewMonth} assumeCapture={scenario.assumeCapture} />
 
           {/* Model limits */}
-          <details className="rounded-lg border border-border bg-white p-4">
-            <summary className="cursor-pointer text-sm font-semibold">
+          <details className="border-t border-border pt-4">
+            <summary className="cursor-pointer text-base font-semibold">
               What this example does not cover
             </summary>
-            <div className="mt-3 space-y-2 text-sm leading-relaxed text-muted-foreground">
+            <div className="mt-3 max-w-[72ch] space-y-2 text-sm leading-relaxed text-muted-foreground">
               <p>
                 The example shows one path, one transmission per bar, and one attack assumption at a
                 time. It does not model mass decryption, attacker budgets or target selection,
                 endpoint compromise, session resumption, or active attacks such as impersonation.
               </p>
               <p>
-                "Overlap" means a recorded copy would be eligible for the assumed attack on its
+                "Exposed" means a recorded copy would be eligible for the assumed attack on its
                 classical protection. It does not mean anyone has decrypted anything, and it does
                 not describe any real system.
               </p>
@@ -285,7 +249,7 @@ export default function Understand() {
             </h2>
             <fieldset className="mt-3">
               <legend className="text-sm">
-                After the cutover, what happens to the attacker's copy of traffic that was recorded
+                After the switch, what happens to the attacker's copy of traffic that was recorded
                 before it?
               </legend>
               <div className="mt-2 space-y-2 text-sm">
@@ -321,7 +285,7 @@ export default function Understand() {
             {checkAnswer && (
               <p aria-live="polite" className="mt-3 rounded-md bg-surface-2 p-3 text-sm leading-relaxed">
                 {checkAnswer === "keeps"
-                  ? "Right. Migration changes the protection of later transmissions. A recorded copy keeps the protection it had, which is why the timeline above never repaints old bars."
+                  ? "Right. Migration changes the protection of later transmissions. A recorded copy keeps the protection it had, which is why the timeline never repaints old bars."
                   : "Not quite. Migration changes protection for later transmissions only. The recorded copy keeps the protection it had at transmission, and that is why it can remain the concern."}
               </p>
             )}
@@ -363,13 +327,6 @@ export default function Understand() {
             </p>
           </section>
         </div>
-
-        {/* Assumptions rail */}
-        <aside className="lg:sticky lg:top-20 lg:self-start">
-          <div className="rounded-lg border border-border bg-white p-4">
-            <AssumptionsPanel scenario={scenario} dispatch={dispatch} />
-          </div>
-        </aside>
       </div>
     </div>
   );

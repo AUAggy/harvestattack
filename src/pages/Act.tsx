@@ -1,23 +1,15 @@
 /**
- * Actions (/act). Four exercises with
- * sanitized or synthetic sample data, a copyable vendor question list, and
- * the deployment decision framework. Correct answers produce an explanation
- * and an optional worksheet action; wrong answers are a chance to explain a
- * distinction. Answers stay in this browser, are never scored in aggregate,
- * and never classify the visitor. Nothing on this page runs a command, inspects
- * a connection, or contacts a system.
+ * Exercises (/act). Five questions on sample data, and how to look at a real
+ * connection with the visitor's own tools. Correct answers give an explanation
+ * and an optional worksheet action; wrong answers explain the distinction.
+ * Nothing on this page runs a command, inspects a connection, or contacts a
+ * system.
  */
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ClaimRef } from "@/components/ClaimRef";
-import { deriveScenario, known, type ScenarioInputs } from "@/domain/model";
-import { copyText } from "@/lib/browser";
-import {
-  CRYPTO_PURPOSE_LABELS,
-  purposesCompatible,
-  type CryptoPurpose,
-  type WorksheetAction,
-} from "@/lib/contracts";
+import { deriveScenario, formatMonth, known, type ScenarioInputs } from "@/domain/model";
+import { CRYPTO_PURPOSE_LABELS, type WorksheetAction } from "@/lib/contracts";
 import { nextLocalId, useSession } from "@/state/session";
 
 // ---------------------------------------------------------------------------
@@ -26,15 +18,16 @@ import { nextLocalId, useSession } from "@/state/session";
 
 const NEGOTIATION_ARTIFACT = `Fictional sample data for practice. Not a real connection.
 
-TLS 1.3 handshake summary (fictional):
-  negotiated version:       TLS 1.3
-  key agreement:            x25519mlkem768 key share
-  cipher:                   AES_256_GCM
-  certificate signature:    rsa2048_pkcs1_sha256
+TLS connection (fictional):
+  protocol version:           TLS 1.3
+  key agreement group:        X25519MLKEM768
+  cipher:                     TLS_AES_256_GCM_SHA384
+  certificate, signed by CA:  sha256WithRSAEncryption
+  server handshake signature: rsa_pss_rsae_sha256
 
-SSH negotiation (fictional):
-  kex:                      mlkem768x25519-sha256
-  host key:                 ssh-ed25519`;
+SSH connection (fictional):
+  kex algorithm:              mlkem768x25519-sha256
+  host key algorithm:         ssh-ed25519`;
 
 const PKI_SCENARIO = `Synthetic scenario for practice. No real CA, product, or organization.
 
@@ -50,20 +43,15 @@ Observation (fictional):
   one representative relying party, an older internal client build,
   cannot validate the certificate path`;
 
-const VENDOR_QUESTIONS = `Post-quantum capability questions
+const SECTIONS = [
+  { id: "exercise-negotiation", label: "Read a connection" },
+  { id: "check-your-own", label: "Check a real connection" },
+  { id: "exercise-aws", label: "Separate a capability from its use" },
+  { id: "exercise-migration", label: "Count what is exposed" },
+  { id: "exercise-pki", label: "Test a certificate with its verifier" },
+];
 
-1. Purpose: Which cryptographic purpose does this cover: key establishment, signatures, symmetric encryption, or key custody?
-2. Product, version, and mode: Exactly which product, version, and configuration mode does the capability apply to?
-3. Protocol identifiers: Which protocol identifiers are actually negotiated (for example a TLS named group, an SSH kex name, or a signature algorithm identifier)?
-4. Integration requirements: Which SDK, provider, firmware, or library versions are required on each side, including our counterparts?
-5. Verifier support: Which clients, counterparties, or verifiers must also support this, and who owns updating them?
-6. Validation boundary: If a validation statement is claimed, which exact module, version, mode, and operating environment does it cover?
-7. Telemetry: Which log fields show what was actually negotiated (for example tlsDetails.keyExchange), and what does an absent field mean?
-8. Downgrade controls: How does negotiation fall back, what is logged on a fallback, and how can we tell a fallback from a success?
-9. Support lifecycle: How long is the capability supported, and how are changes or deprecations announced?
-10. Documented limitations: Which constraints, exclusions, and known interoperability gaps are documented?`;
-
-/** The lesson's fixture-style inputs. Never re-derived here. */
+/** The lesson's example. The answer is worked out by the model, never typed in. */
 const MIGRATION_INPUTS: ScenarioInputs = {
   migrationStartMonth: 0,
   migrationDurationMonths: 24,
@@ -71,12 +59,16 @@ const MIGRATION_INPUTS: ScenarioInputs = {
   attackAssumption: { kind: "assumed", month: 60 },
   assumeCapture: true,
   includeHistoricalCohorts: false,
-  horizonMonths: 240,
+  horizonMonths: 120,
 };
 
 // ---------------------------------------------------------------------------
 // Shared exercise pieces
 // ---------------------------------------------------------------------------
+
+function Code({ children }: { children: string }) {
+  return <span className="font-mono text-[0.9em]">{children}</span>;
+}
 
 function ArtifactBlock({ label, text }: { label: string; text: string }) {
   return (
@@ -85,6 +77,7 @@ function ArtifactBlock({ label, text }: { label: string; text: string }) {
       <pre
         role="group"
         aria-label={label}
+        tabIndex={0}
         className="mt-2 max-w-full select-text overflow-x-auto rounded-md bg-surface-2 p-3 font-mono text-xs leading-relaxed"
       >
         {text}
@@ -174,28 +167,6 @@ function ExerciseQuestion({
   );
 }
 
-function PrivacyNote() {
-  return (
-    <p className="mt-4 text-xs text-muted-foreground">
-      Optional and local. Answers are never scored in aggregate and never classify you or your
-      organization. A wrong answer is only a chance to explain a distinction.
-    </p>
-  );
-}
-
-/** Honest purpose check, derived from the worksheet contracts rather than prose. */
-function PurposeFit({ purpose }: { purpose: CryptoPurpose }) {
-  const fits = purposesCompatible("key-establishment", purpose);
-  return (
-    <p className="mt-3 text-xs text-muted-foreground">
-      If the requirement is {CRYPTO_PURPOSE_LABELS["key-establishment"].toLowerCase()}:{" "}
-      {fits
-        ? "this capability addresses that purpose."
-        : "this capability does not address that purpose."}
-    </p>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
@@ -204,686 +175,414 @@ export default function Act() {
   // The migration exercise derives its answer from the same model as the
   // lesson, so the exercise can never disagree with the teaching.
   const migrationResult = useMemo(() => deriveScenario(MIGRATION_INPUTS, 0), []);
-  const overlapMonths = migrationResult.cohorts
+  const overlapList = migrationResult.cohorts
     .filter((c) => c.preArrivalOverlap === "yes")
-    .map((c) => c.cohort.transmittedMonth);
-  const overlapList = overlapMonths.map((m) => `month ${m}`).join(", ");
+    .map((c) => formatMonth(c.cohort.transmittedMonth))
+    .join(", ");
   const migrationCorrectId = String(migrationResult.overlapCount);
 
   const migrationOptions: QuestionOption[] = [
-    { id: "0", text: "None. Once the cutover completes, every recorded copy is protected." },
-    { id: "2", text: "2. Only the cohorts transmitted closest to the cutover." },
+    { id: "0", text: "None. Once the switch finishes, every recorded copy is protected." },
+    { id: "2", text: "2. Only the items sent closest to the switch." },
     {
       id: migrationCorrectId,
-      text: `${migrationCorrectId}. The classical cohorts whose confidentiality windows reach past month 60.`,
+      text: `${migrationCorrectId}. Every item sent before the switch, because all of them must still be secret in Year 5.`,
     },
-    { id: "all", text: "All cohorts transmitted before month 60, including the hybrid ones." },
+    { id: "all", text: "Every item sent before Year 5, including the hybrid ones." },
   ];
 
-  const migrationCorrectNote = `The overlapping cohorts are transmitted at ${overlapList}. Each was recorded with classical protection before the month 24 cutover, and each has a 120 month confidentiality window that reaches past month 60. The cutover changed transmissions from month 24 onward only; it did not rewrite the copies already recorded.`;
+  const migrationCorrectNote = `They were sent at ${overlapList}. Each was recorded with classical protection and must stay secret for 10 years, which reaches past Year 5. The switch changed what was sent from Year 2 onward. It did not rewrite the copies already recorded.`;
 
-  const migrationWrongNote = `Not quite. Migration changes the protection of transmissions from the cutover onward. It never erases or upgrades the copies an attacker already holds: in the attacker's copy, the cohorts at ${overlapList} keep the classical protection they were recorded with, and under these assumptions they are still inside their confidentiality windows at month 60.`;
-
-  const [copyMessage, setCopyMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const handleCopy = async () => {
-    const result = await copyText(VENDOR_QUESTIONS);
-    setCopyMessage(
-      result.ok
-        ? { ok: true, text: "Copied. The question list is on your clipboard." }
-        : { ok: false, text: result.error ?? "The copy failed." },
-    );
-  };
+  const migrationWrongNote = `Migration changes the protection of whatever is sent after it. It never upgrades a copy an attacker already holds. The items sent at ${overlapList} keep their classical protection, and under these assumptions they must still be secret in Year 5.`;
 
   return (
     <div className="container px-4 py-8 sm:px-6">
-      <header className="max-w-[72ch]">
-        <p className="text-sm font-medium uppercase tracking-wide text-link">Actions</p>
-        <h1 className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">Exercises and next steps</h1>
-        <p className="mt-3 text-base leading-relaxed text-muted-foreground">
-          Four short exercises, a copyable vendor question list, and a deployment decision
-          framework. Every artifact on this page is sanitized or synthetic sample data: nothing
-          here inspects your connection or your systems, and no command is run for you. Answers
-          are optional, stay in your browser, and are never scored or used to classify you.
-          Actions you add are collected in the worksheet.
-        </p>
-      </header>
-
-      <nav aria-label="On this page" className="mt-6 max-w-[72ch] rounded-lg border border-border bg-white p-4">
-        <h2 className="text-sm font-semibold">On this page</h2>
-        <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm">
-          <li>
-            <a className="text-link underline underline-offset-2" href="#exercise-negotiation">
-              Verify a connection
-            </a>
-          </li>
-          <li>
-            <a className="text-link underline underline-offset-2" href="#exercise-aws">
-              Ask a vendor: capability versus use
-            </a>
-          </li>
-          <li>
-            <a className="text-link underline underline-offset-2" href="#exercise-migration">
-              Plan a pilot: migration timing
-            </a>
-          </li>
-          <li>
-            <a className="text-link underline underline-offset-2" href="#exercise-pki">
-              Inventory a verifier
-            </a>
-          </li>
-          <li>
-            <a className="text-link underline underline-offset-2" href="#vendor-questions">
-              Prepare a request
-            </a>
-          </li>
-          <li>
-            <a className="text-link underline underline-offset-2" href="#decision-framework">
-              Deployment decision framework
-            </a>
-          </li>
-        </ol>
-      </nav>
-
-      <div className="mt-8 max-w-[74ch] space-y-8">
-        {/* -------------------------------------------------------------- */}
-        {/* 1. Negotiation exercise */}
-        {/* -------------------------------------------------------------- */}
-        <section
-          id="exercise-negotiation"
-          aria-labelledby="exercise-negotiation-heading"
-          className="rounded-lg border border-border bg-white p-6"
-        >
-          <h2 id="exercise-negotiation-heading" className="text-xl font-semibold tracking-tight">
-            Verify a connection
-          </h2>
-          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            Negotiation evidence answers one question per hop: what did this connection actually
-            agree on? Read the two fictional lines below, then answer. On a real connection, the
-            same fields are what to look for: the negotiated key agreement identifier, the cipher,
-            and the certificate or host key signature algorithm. Observation tools belong to your
-            platform, in versions you control, against systems you are authorized to test.
+      <div className="lg:grid lg:grid-cols-[minmax(0,74ch)_16rem] lg:justify-between lg:gap-x-12">
+        <header className="max-w-[72ch]">
+          <p className="text-sm font-medium uppercase tracking-wide text-link">Exercises</p>
+          <h1 className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">Read the evidence</h1>
+          <p className="mt-3 text-base leading-relaxed text-muted-foreground">
+            Five short questions on made-up sample data, and a way to look at a real connection
+            yourself. Answers are optional, stay in your browser, and are never scored.
           </p>
+        </header>
 
-          <ArtifactBlock label="Sample negotiation lines (fictional)" text={NEGOTIATION_ARTIFACT} />
-
-          <div className="mt-4 space-y-2 text-sm leading-relaxed text-muted-foreground">
-            <p>
-              Two sources behind the sample fields: OpenSSL 3.5 includes ML-KEM and enables hybrid
-              ML-KEM key agreement in TLS by default, while applications still choose their own TLS
-              stack and configuration, so confirming use means observing the connection
-              <ClaimRef id="openssl-3-5-mlkem" label=" (OpenSSL 3.5)" />. OpenSSH documents the
-              hybrid <span className="font-mono text-xs">mlkem768x25519-sha256</span> key exchange;
-              which methods a specific server enables, and what it negotiates, require local
-              observation
-              <ClaimRef id="openssh-hybrid-kex" label=" (OpenSSH)" />.
-            </p>
-            <p>
-              Vendor policies can be product-scoped: AWS Transfer Family, for example, documents
-              post-quantum SSH security policies for its own SFTP endpoints only
-              <ClaimRef id="aws-transfer-pq-ssh" label=" (AWS Transfer Family)" />. That is a
-              statement about those endpoints, not about SSH elsewhere.
-            </p>
-          </div>
-
-          <ExerciseQuestion
-            checkId="act-neg-keyagree"
-            prompt="Which field establishes key agreement?"
-            options={[
-              { id: "version", text: "TLS 1.3, the negotiated protocol version." },
-              { id: "cipher", text: "AES_256_GCM, the negotiated cipher." },
-              {
-                id: "keyshare",
-                text: "The x25519mlkem768 key share (TLS) and the mlkem768x25519-sha256 kex (SSH).",
-              },
-            ]}
-            correctId="keyshare"
-            correctNote={
-              <>
-                Key agreement is the{" "}
-                <span className="font-mono text-xs">x25519mlkem768</span> key share in the TLS line
-                and <span className="font-mono text-xs">mlkem768x25519-sha256</span> in the SSH
-                line. Both are hybrids: a classical algorithm (X25519) combined with ML-KEM, the
-                standardized post-quantum key-encapsulation mechanism
-                <ClaimRef id="fips-203-final" label=" (FIPS 203)" />.
-              </>
-            }
-            wrongNote={
-              <>
-                TLS 1.3 is a protocol version and AES_256_GCM is symmetric encryption of the
-                traffic. Neither is key agreement, and neither is by itself evidence that a
-                connection used a post-quantum key exchange. Look for the negotiated key agreement
-                identifier instead.
-              </>
-            }
-            actionText="Record the negotiated key agreement identifier for one real connection hop you are authorized to observe."
-          />
-
-          <ExerciseQuestion
-            checkId="act-neg-auth"
-            prompt="Which field authenticates the peer?"
-            options={[
-              { id: "keyshare", text: "The key share, because both sides contributed to it." },
-              {
-                id: "signature",
-                text: "The rsa2048_pkcs1_sha256 certificate signature (TLS) and the ssh-ed25519 host key (SSH).",
-              },
-              { id: "cipher", text: "AES_256_GCM, because only the real server holds the traffic keys." },
-            ]}
-            correctId="signature"
-            correctNote={
-              <>
-                These fields are signatures on the peer's identity: the TLS certificate signature
-                (here <span className="font-mono text-xs">rsa2048_pkcs1_sha256</span>, a classical
-                RSA signature) and the SSH host key (
-                <span className="font-mono text-xs">ssh-ed25519</span>, also classical).
-                Authentication and key agreement are separate questions: a post-quantum key share
-                does not make the peer signature post-quantum, and a certificate or host key never
-                establishes the key agreement itself.
-              </>
-            }
-            wrongNote={
-              <>
-                Key agreement produces a shared secret; it does not prove who is on the other end.
-                Authentication comes from a signature the peer makes over the connection: the
-                certificate signature in TLS, the host key signature in SSH. Traffic keys are held
-                by both sides, so holding them proves nothing about identity.
-              </>
-            }
-            actionText="Record which signature authenticates the peer on the same hop, and whether it is classical or post-quantum."
-          />
-
-          <ExerciseQuestion
-            checkId="act-neg-hops"
-            prompt="What remains unknown about a second hop, such as browser to CDN versus CDN to origin?"
-            options={[
-              {
-                id: "nothing",
-                text: "Nothing. A hybrid on the browser-to-CDN hop proves the whole path is hybrid.",
-              },
-              {
-                id: "second-hop",
-                text: "Whether the CDN-to-origin hop negotiated hybrid key agreement. These two lines say nothing about that hop.",
-              },
-              {
-                id: "version-only",
-                text: "Only the second hop's protocol version, which the browser forces to match the first hop.",
-              },
-            ]}
-            correctId="second-hop"
-            correctNote={
-              <>
-                Each hop is a separate TLS or SSH negotiation between different endpoints. Many
-                deployments terminate TLS at the CDN, so a browser-to-CDN result does not describe
-                CDN-to-origin at all. Observe each hop on its own and record the evidence per hop.
-              </>
-            }
-            wrongNote={
-              <>
-                Every hop negotiates independently with its own endpoints and configuration.
-                Evidence from one connection never describes another hop, and clients do not force
-                matching parameters across hops. This is exactly why negotiation evidence is
-                recorded per hop in the worksheet.
-              </>
-            }
-            actionText="Record negotiation evidence for every hop separately, including the second hop behind the CDN."
-          />
-
-          <PrivacyNote />
-        </section>
-
-        {/* -------------------------------------------------------------- */}
-        {/* 2. AWS capability versus use */}
-        {/* -------------------------------------------------------------- */}
-        <section
-          id="exercise-aws"
-          aria-labelledby="exercise-aws-heading"
-          className="rounded-lg border border-border bg-white p-6"
-        >
-          <h2 id="exercise-aws-heading" className="text-xl font-semibold tracking-tight">
-            Ask a vendor: capability versus use
-          </h2>
-          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            Two documented AWS capabilities, compared. Both are real vendor capability statements;
-            neither describes your application traffic until you observe it.
-          </p>
-
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <div className="rounded-md border border-border p-4">
-              <h3 className="text-sm font-semibold">KMS: post-quantum TLS to KMS endpoints</h3>
-              <p className="mt-1 text-xs uppercase tracking-wide text-muted-foreground">
-                {CRYPTO_PURPOSE_LABELS["key-establishment"]}
-              </p>
-              <p className="mt-2 text-sm leading-relaxed">
-                AWS KMS documents post-quantum TLS for calls to KMS endpoints and a{" "}
-                <span className="font-mono text-xs">tlsDetails</span> field in some logs. Where{" "}
-                <span className="font-mono text-xs">tlsDetails.keyExchange</span> is missing from a
-                log record, the negotiated key agreement is unknown from that record. Missing means
-                unknown, never classical
-                <ClaimRef id="aws-kms-pq-tls-telemetry" label=" (AWS KMS PQ TLS)" />.
-              </p>
-              <p className="mt-2 text-xs text-muted-foreground">
-                Scope: transport to KMS endpoints. It does not describe your own application
-                traffic or stored encryption.
-              </p>
-              <PurposeFit purpose="key-establishment" />
-            </div>
-
-            <div className="rounded-md border border-border p-4">
-              <h3 className="text-sm font-semibold">CloudHSM: ML-DSA key generation</h3>
-              <p className="mt-1 text-xs uppercase tracking-wide text-muted-foreground">
-                {CRYPTO_PURPOSE_LABELS["key-custody"]}
-              </p>
-              <p className="mt-2 text-sm leading-relaxed">
-                AWS CloudHSM documents generating ML-DSA key pairs with the CloudHSM CLI, with SDK,
-                cluster hardware, FIPS mode, and provider constraints recorded in its release
-                documentation. An HSM protects key custody; it does not change what a connection
-                negotiates
-                <ClaimRef id="aws-cloudhsm-mldsa" label=" (CloudHSM ML-DSA)" />.
-              </p>
-              <p className="mt-2 text-xs text-muted-foreground">
-                For the algorithm itself: AWS KMS documents ML-DSA key specs for signing and
-                verification, a signing capability rather than transport key establishment
-                <ClaimRef id="aws-kms-mldsa-signing" label=" (KMS ML-DSA key specs)" />.
-              </p>
-              <PurposeFit purpose="key-custody" />
-            </div>
-          </div>
-
-          <p className="mt-4 rounded-md bg-surface-2 p-3 text-sm leading-relaxed">
-            <strong className="font-semibold">The teaching point.</strong> Documented support,
-            local configuration, and observed use are three different levels of evidence: a vendor
-            page documents a capability, your own configuration shows it is set up, and only
-            observation of a real connection or verification shows it was used. The worksheet
-            records which level you actually have.
-          </p>
-
-          <ExerciseQuestion
-            checkId="act-aws-purpose"
-            prompt="A team enables CloudHSM ML-DSA signing. What does that tell them about their application traffic's key agreement?"
-            options={[
-              {
-                id: "traffic-pq",
-                text: "Their application traffic now uses post-quantum key agreement.",
-              },
-              {
-                id: "nothing",
-                text: "Nothing about key agreement. Signing and key establishment are different purposes.",
-              },
-              {
-                id: "recorded-safe",
-                text: "Their recorded traffic can no longer be attacked later.",
-              },
-            ]}
-            correctId="nothing"
-            correctNote={
-              <>
-                Purposes differ. ML-DSA is a lattice-based digital signature scheme
-                <ClaimRef id="fips-204-final" label=" (FIPS 204)" />. A capability for one purpose
-                never satisfies a requirement for another, so signing and key custody evidence says
-                nothing about what a connection negotiates. To learn key agreement, look at
-                negotiated key agreement evidence such as{" "}
-                <span className="font-mono text-xs">tlsDetails.keyExchange</span> or a local
-                observation.
-              </>
-            }
-            wrongNote={
-              <>
-                Signing and key establishment are different purposes, and the worksheet treats them
-                as non-interchangeable. Enabling ML-DSA signing does not change what application
-                traffic negotiates for key agreement, and it does not change the protection of
-                traffic that was already recorded. Key agreement evidence has to come from key
-                agreement: negotiated identifiers, telemetry, or observation.
-              </>
-            }
-            actionText="Record each capability you plan to rely on at its evidence level: documented, configured, or observed."
-          />
-
-          <PrivacyNote />
-        </section>
-
-        {/* -------------------------------------------------------------- */}
-        {/* 3. Migration timing exercise */}
-        {/* -------------------------------------------------------------- */}
-        <section
-          id="exercise-migration"
-          aria-labelledby="exercise-migration-heading"
-          className="rounded-lg border border-border bg-white p-6"
-        >
-          <h2 id="exercise-migration-heading" className="text-xl font-semibold tracking-tight">
-            Plan a pilot: migration timing
-          </h2>
-          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            This is the lesson's illustrative model, with the same fixed example: migration starts
-            at month 0 and cuts over after 24 months, cohorts are marked every 6 months, each
-            cohort has a 120 month confidentiality lifetime, and a hypothetical attack capability
-            is assumed at month 60. Capture is assumed. Cohorts are illustrative items, not
-            measured traffic, and the capability month is an assumption, never a forecast.
-          </p>
-
-          <ExerciseQuestion
-            checkId="act-migration-count"
-            prompt="Under these assumptions, how many recorded cohorts still fall in the overlap at month 60: transmitted before the capability arrives, classical in the attacker's copy, and inside their confidentiality window?"
-            options={migrationOptions}
-            correctId={migrationCorrectId}
-            correctNote={migrationCorrectNote}
-            wrongNote={migrationWrongNote}
-            actionText="Record the confidentiality lifetime and its basis for the flow you plan to migrate; the overlap depends on it."
-          />
-
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            <Link
-              to="/understand"
-              className="rounded-md border border-border bg-white px-4 py-2 text-sm font-medium hover:bg-secondary"
-            >
-              Open the lesson
-            </Link>
-            <p className="text-xs text-muted-foreground">
-              The answer comes from the same model as the lesson timeline, so this exercise cannot
-              disagree with it.
-            </p>
-          </div>
-
-          <PrivacyNote />
-        </section>
-
-        {/* -------------------------------------------------------------- */}
-        {/* 4. Private-PKI exercise */}
-        {/* -------------------------------------------------------------- */}
-        <section
-          id="exercise-pki"
-          aria-labelledby="exercise-pki-heading"
-          className="rounded-lg border border-border bg-white p-6"
-        >
-          <h2 id="exercise-pki-heading" className="text-xl font-semibold tracking-tight">
-            Inventory a verifier
-          </h2>
-          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            A synthetic certificate lifecycle. The leaf uses an ML-DSA subject key, specified by
-            FIPS 204<ClaimRef id="fips-204-final" label=" (FIPS 204)" />, while the issuer
-            signature stays classical. Issuance and acceptance are different events, and the
-            scenario separates them.
-          </p>
-
-          <ArtifactBlock label="Synthetic scenario" text={PKI_SCENARIO} />
-
-          <ExerciseQuestion
-            checkId="act-pki-acceptance"
-            prompt="Does successful issuance prove that the rejecting relying party will accept the path?"
-            options={[
-              {
-                id: "yes",
-                text: "Yes. Issuance succeeded, so the path validates everywhere.",
-              },
-              {
-                id: "no",
-                text: "No. Acceptance is decided by each relying party when it parses and validates the path.",
-              },
-              {
-                id: "depends",
-                text: "It depends entirely on the subject key algorithm.",
-              },
-            ]}
-            correctId="no"
-            correctNote={
-              <>
-                The CA builds and signs the certificate; each relying party then parses it, builds
-                a path to a trust anchor, checks constraints and status, and applies its own policy
-                and algorithm support. RFC 5280 defines those path rules
-                <ClaimRef id="rfc5280-path-validation" label=" (RFC 5280)" />, and the rejecting
-                client shows they can disagree with a successful issuance.
-              </>
-            }
-            wrongNote={
-              <>
-                Issuance and acceptance are different events. The CA builds and signs the
-                certificate; each relying party separately parses it, builds the path, checks
-                constraints and status, and applies its own policy and algorithm support. The
-                rejecting client is direct evidence that acceptance is not guaranteed by issuance.
-              </>
-            }
-          />
-
-          <ExerciseQuestion
-            checkId="act-pki-keyagree"
-            prompt="Does the post-quantum subject key protect the TLS key agreement on this connection?"
-            options={[
-              {
-                id: "yes",
-                text: "Yes. A post-quantum subject key protects the connection.",
-              },
-              {
-                id: "no",
-                text: "No. Key establishment is negotiated separately from certificate signatures.",
-              },
-              {
-                id: "issuer-only",
-                text: "Only if the issuer signature is also post-quantum.",
-              },
-            ]}
-            correctId="no"
-            correctNote={
-              <>
-                These are two separate choices. The certificate binds a subject key for signatures;
-                what the connection negotiated for key agreement is a different question, answered
-                by the negotiated key exchange. A post-quantum subject key does not select or
-                upgrade the connection's key agreement, and a classical issuer signature does not
-                by itself downgrade it.
-              </>
-            }
-            wrongNote={
-              <>
-                The certificate and the connection are separate questions. In a modern TLS
-                handshake, key agreement uses separately negotiated key shares, while certificate
-                keys sign. Neither the subject key algorithm nor the issuer signature algorithm
-                decides what key agreement the connection used.
-              </>
-            }
-          />
-
-          <ExerciseQuestion
-            checkId="act-pki-nexttest"
-            prompt="What is the next isolated test?"
-            options={[
-              {
-                id: "reissue",
-                text: "Reissue the certificate with a classical subject key and try again.",
-              },
-              {
-                id: "path-validation",
-                text: "Run path validation for this certificate on the rejecting relying party and record where it fails.",
-              },
-              {
-                id: "migrate-all",
-                text: "Migrate the whole trust store to new roots at once.",
-              },
-            ]}
-            correctId="path-validation"
-            correctNote={
-              <>
-                One component, one operation. Path validation on the failing client shows whether
-                the failure is algorithm support, path building, status checking, trust
-                distribution, or policy, and the result becomes recorded evidence that a targeted
-                fix can use.
-              </>
-            }
-            wrongNote={
-              <>
-                Changing two things at once, such as the algorithm and the trust store, hides which
-                change was responsible. Isolate the failing operation on the failing component first, then
-                change one variable at a time and record what each change did.
-              </>
-            }
-            actionText="Run a path validation test on the rejecting relying party and record where the path fails."
-          />
-
-          <ExerciseQuestion
-            checkId="act-pki-module"
-            prompt="The team confirms the algorithm is standardized and the CA host runs in FIPS mode. What do you know about the actual cryptographic module boundary in use?"
-            options={[
-              {
-                id: "validated",
-                text: "The module is validated: a final standard plus FIPS mode prove validation.",
-              },
-              {
-                id: "unknown",
-                text: "Unknown. Algorithm standardization and a FIPS mode setting do not identify the module boundary.",
-              },
-              {
-                id: "not-applicable",
-                text: "Module boundaries do not apply to private PKI.",
-              },
-            ]}
-            correctId="unknown"
-            correctNote={
-              <>
-                Validation attaches to a specific product, version, mode, and operating
-                environment, and an algorithm record is not interchangeable with a module
-                validation record
-                <ClaimRef id="cmvp-module-validation" label=" (CMVP)" />. Until someone records the
-                actual module, version, mode, and environment, unknown is the accurate answer.
-              </>
-            }
-            wrongNote={
-              <>
-                A standardized algorithm and a FIPS mode setting do not identify which cryptographic
-                module performed which operation, on what version, in what mode and environment.
-                Validation attaches to that specific boundary, so the accurate answer is unknown
-                until the boundary is recorded.
-              </>
-            }
-            actionText="Record the module boundary in use: product, version, mode, and operating environment."
-          />
-
-          <p className="mt-4 text-xs text-muted-foreground">
-            This scenario is synthetic and generic. No CA product is named, and nothing here
-            declares any product or deployment compliant.
-          </p>
-          <PrivacyNote />
-        </section>
-
-        {/* -------------------------------------------------------------- */}
-        {/* 5. Vendor questions */}
-        {/* -------------------------------------------------------------- */}
-        <section
-          id="vendor-questions"
-          aria-labelledby="vendor-questions-heading"
-          className="rounded-lg border border-border bg-white p-6"
-        >
-          <h2 id="vendor-questions-heading" className="text-xl font-semibold tracking-tight">
-            Prepare a request: questions for a vendor
-          </h2>
-          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            A plain question list you can send as-is. Each question asks for a fact a vendor can
-            answer precisely, and each answer maps to a worksheet evidence record.
-          </p>
-
-          <pre
-            role="group"
-            aria-label="Vendor question list, selectable text"
-            className="mt-4 select-text whitespace-pre-wrap rounded-md bg-surface-2 p-4 font-sans text-sm leading-relaxed"
-          >
-            {VENDOR_QUESTIONS}
-          </pre>
-
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-            >
-              Copy the questions
-            </button>
-            {copyMessage && (
-              <p
-                aria-live="polite"
-                className={`text-sm ${copyMessage.ok ? "text-muted-foreground" : "text-destructive"}`}
-              >
-                {copyMessage.text}
-              </p>
-            )}
-          </div>
-          <p className="mt-2 text-xs text-muted-foreground">
-            The text above stays selectable, so you can copy it manually if the clipboard is
-            unavailable.
-          </p>
-        </section>
-
-        {/* -------------------------------------------------------------- */}
-        {/* 6. Decision framework */}
-        {/* -------------------------------------------------------------- */}
-        <section
-          id="decision-framework"
-          aria-labelledby="decision-framework-heading"
-          className="rounded-lg border border-border bg-white p-6"
-        >
-          <h2 id="decision-framework-heading" className="text-xl font-semibold tracking-tight">
-            Deployment decision framework
-          </h2>
-          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            Eight steps that separate confidentiality deployment from signing and verifier
-            planning. Neither is promised to be quick, and no step is universal.
-          </p>
-
-          <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm leading-relaxed">
-            <li>Define one flow, signing asset, or scoped private PKI use case, and name its owner.</li>
-            <li>
-              Identify its purpose, its lifetime where relevant, the hops or verifiers involved,
-              applicable requirements, third parties, and which evidence is still missing.
-            </li>
-            <li>
-              Confirm documented support and constraints in the exact client, server, runtime, and
-              provider combination you run.
-            </li>
-            <li>Test the supported protocol or signature format in an isolated, representative environment.</li>
-            <li>
-              Observe negotiation, interoperability, performance, downgrade and fallback behavior,
-              and verifier acceptance.
-            </li>
-            <li>
-              Define the pilot scope, coverage target, success criteria, stop and rollback
-              conditions, and who owns the rollback decision.
-            </li>
-            <li>
-              Deploy in stages that fit your environment, keep the compatibility evidence you
-              gathered, and review what remains uncovered.
-            </li>
-            <li>Keep observing the supported use in production, and maintain a review and change process.</li>
+        <nav aria-label="On this page" className="mt-6 border-y border-border py-4 lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-2 lg:self-start lg:border-y-0 lg:border-l lg:py-0 lg:pl-5">
+          <h2 className="text-sm font-semibold">On this page</h2>
+          <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm">
+            {SECTIONS.map(({ id, label }) => (
+              <li key={id}>
+                <a className="text-link underline underline-offset-2" href={`#${id}`}>
+                  {label}
+                </a>
+              </li>
+            ))}
           </ol>
+        </nav>
 
-          <div className="mt-4 rounded-md bg-surface-2 p-3 text-sm leading-relaxed">
-            <p>
-              <strong className="font-semibold">One honest note on rollback.</strong> Rolling back
-              to classical-only operation changes confidentiality exposure. It can be necessary for
-              availability under an approved policy, and it should be recorded as a decision with
-              an owner and a follow-up. A rollback is not a security-neutral success, and it should
-              never be treated as an invisible step.
-            </p>
-            <p className="mt-2">
-              No universal rollout percentage appears here because none would be honest: stages and
-              coverage depend on your environment, your verifiers, and your stop conditions.
-            </p>
-          </div>
-        </section>
-
-        {/* -------------------------------------------------------------- */}
-        {/* Exit */}
-        {/* -------------------------------------------------------------- */}
-        <section aria-labelledby="act-exit-heading" className="rounded-lg border border-border bg-white p-6">
-          <h2 id="act-exit-heading" className="text-lg font-semibold">
-            Take this to the worksheet
-          </h2>
-          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            Actions you added on this page are waiting in the worksheet's action list, next to your
-            flows, signing assets, and PKI reviews. The worksheet is where sanitized evidence about
-            your own systems belongs.
-          </p>
-          <Link
-            to="/assess"
-            className="mt-4 inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+        <div className="mt-10 min-w-0 space-y-14">
+          {/* -------------------------------------------------------------- */}
+          {/* 1. Negotiation exercise */}
+          {/* -------------------------------------------------------------- */}
+          <section
+            id="exercise-negotiation"
+            aria-labelledby="exercise-negotiation-heading"
+            className="scroll-mt-20 border-t-2 border-foreground/80 pt-5"
           >
-            Record this in the worksheet
-          </Link>
-        </section>
+            <h2 id="exercise-negotiation-heading" className="text-xl font-semibold tracking-tight">
+              Read a connection
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              Two computers agree on their protection at the start of every connection. The record of
+              that agreement is the evidence. Read the fictional sample below, then answer.
+            </p>
+
+            <ArtifactBlock label="Sample negotiation lines (fictional)" text={NEGOTIATION_ARTIFACT} />
+
+            <ExerciseQuestion
+              checkId="act-neg-keyagree"
+              prompt="Which lines show how the two sides agreed on a key?"
+              options={[
+                { id: "version", text: "TLS 1.3, the protocol version." },
+                { id: "cipher", text: "TLS_AES_256_GCM_SHA384, the cipher." },
+                {
+                  id: "keyshare",
+                  text: "X25519MLKEM768 (TLS) and mlkem768x25519-sha256 (SSH).",
+                },
+              ]}
+              correctId="keyshare"
+              correctNote={
+                <>
+                  Both are hybrids: a classical method (X25519) combined with ML-KEM, the standardized
+                  post-quantum one
+                  <ClaimRef id="fips-203-final" label=" (FIPS 203)" />.
+                </>
+              }
+              wrongNote={
+                <>
+                  TLS 1.3 is a protocol version, and the cipher encrypts the traffic once both sides
+                  have a key. Neither says how that key was agreed. Look for the key agreement group in
+                  TLS and the kex algorithm in SSH.
+                </>
+              }
+              actionText="Record the negotiated key agreement identifier for one real connection hop you are authorized to observe."
+            />
+
+            <ExerciseQuestion
+              checkId="act-neg-auth"
+              prompt="Which lines show the server proving who it is on this connection?"
+              options={[
+                { id: "keyshare", text: "The key agreement lines, because both sides contributed to them." },
+                {
+                  id: "ca-signature",
+                  text: "sha256WithRSAEncryption (TLS), because a certificate authority signed the certificate.",
+                },
+                {
+                  id: "signature",
+                  text: "rsa_pss_rsae_sha256, the handshake signature (TLS), and the ssh-ed25519 host key (SSH).",
+                },
+              ]}
+              correctId="signature"
+              correctNote={
+                <>
+                  The server signs this particular conversation with its own private key, and only the
+                  holder of that key can do it. The CA's signature has a different job: it was made
+                  earlier, by someone else, and says the certificate is genuine. Both signatures here
+                  are classical, even though the key agreement is a hybrid. The two migrate
+                  separately.
+                </>
+              }
+              wrongNote={
+                <>
+                  A certificate is public, so anyone can send a copy of one. Its CA signature shows the
+                  certificate is genuine, not that the sender owns it. Key agreement produces a shared
+                  secret, not an identity. The proof is the signature the server makes over this
+                  conversation with its own private key.
+                </>
+              }
+              actionText="Record which signature authenticates the server on the same connection, and whether it is classical or post-quantum."
+            />
+
+            <p className="mt-5 text-sm leading-relaxed text-muted-foreground">
+              A browser may talk to a delivery network (CDN), which then opens a second connection to
+              the real server. Each leg, or hop, negotiates on its own. Evidence from one says nothing
+              about the other, so record each separately.
+            </p>
+          </section>
+
+          {/* -------------------------------------------------------------- */}
+          {/* 2. The visitor's own tools */}
+          {/* -------------------------------------------------------------- */}
+          <section
+            id="check-your-own"
+            aria-labelledby="check-your-own-heading"
+            className="scroll-mt-20 border-t-2 border-foreground/80 pt-5"
+          >
+            <h2 id="check-your-own-heading" className="text-xl font-semibold tracking-tight">
+              Check a real connection
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              You run these on your own computer, against systems you are allowed to test. Replace the
+              example address with yours. We ran the two commands with OpenSSL 4.1 and OpenSSH 10.5 in
+              January 2027. Other versions may word the output differently.
+            </p>
+
+            <h3 className="mt-5 font-semibold">In a browser</h3>
+            <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+              In Chrome, open the site, then Developer Tools, then the security panel. The connection
+              section names the key agreement. <Code>X25519MLKEM768</Code> is a hybrid.{" "}
+              <Code>X25519</Code> alone is classical.
+            </p>
+
+            <h3 className="mt-5 font-semibold">With OpenSSL</h3>
+            <ArtifactBlock
+              label="Command"
+              text="openssl s_client -brief -connect www.example.com:443 </dev/null"
+            />
+            <ArtifactBlock
+              label="Lines to look for"
+              text={`Signature type: ecdsa_secp256r1_sha256
+Negotiated TLS1.3 group: X25519MLKEM768`}
+            />
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              The first line is the server's handshake signature, here classical. The second is the key
+              agreement, here a hybrid. OpenSSL offers this hybrid by default from version 3.5
+              <ClaimRef id="openssl-3-5-mlkem" label=" (OpenSSL 3.5)" />, so an older copy can report a
+              classical result from a server that supports the hybrid.
+            </p>
+
+            <h3 className="mt-5 font-semibold">With SSH</h3>
+            <ArtifactBlock label="Command" text={'ssh -v you@server.example.com exit 2>&1 | grep "kex: algorithm\\|kex: host key"'} />
+            <ArtifactBlock
+              label="Lines to look for"
+              text={`debug1: kex: algorithm: mlkem768x25519-sha256
+debug1: kex: host key algorithm: ssh-ed25519`}
+            />
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              Names containing <Code>mlkem768</Code> or <Code>sntrup761</Code> are hybrids
+              <ClaimRef id="openssh-hybrid-kex" label=" (OpenSSH)" />. The second line is the server's
+              identity key, a separate signature.
+            </p>
+
+            <p className="mt-5 border-l-4 border-border pl-4 text-sm leading-relaxed">
+              The result describes one client, one server, and one moment. A different browser or an
+              older app may agree on something else with the same server. If the line is missing, the
+              answer is unknown.
+            </p>
+          </section>
+
+          {/* -------------------------------------------------------------- */}
+          {/* 3. AWS capability versus use */}
+          {/* -------------------------------------------------------------- */}
+          <section
+            id="exercise-aws"
+            aria-labelledby="exercise-aws-heading"
+            className="scroll-mt-20 border-t-2 border-foreground/80 pt-5"
+          >
+            <h2 id="exercise-aws-heading" className="text-xl font-semibold tracking-tight">
+              Separate a capability from its use
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              One service, two post-quantum features, two different jobs.
+            </p>
+
+            <dl className="mt-4 divide-y divide-border border-y border-border text-sm leading-relaxed">
+              <div className="py-3">
+                <dt className="font-semibold">
+                  AWS KMS, post-quantum TLS ({CRYPTO_PURPOSE_LABELS["key-establishment"].toLowerCase()})
+                </dt>
+                <dd className="mt-1 text-muted-foreground">
+                  Protects calls made to KMS itself. Some log entries name the method in{" "}
+                  <Code>tlsDetails.keyExchange</Code>. If that field is missing, the method is unknown,
+                  never assumed classical
+                  <ClaimRef id="aws-kms-pq-tls-telemetry" label=" (AWS KMS PQ TLS)" />.
+                </dd>
+              </div>
+              <div className="py-3">
+                <dt className="font-semibold">
+                  AWS KMS, ML-DSA keys ({CRYPTO_PURPOSE_LABELS.signature.toLowerCase()})
+                </dt>
+                <dd className="mt-1 text-muted-foreground">
+                  Signs and verifies data with a post-quantum key. It does not change how any
+                  connection agrees on a key
+                  <ClaimRef id="aws-kms-mldsa-signing" label=" (KMS ML-DSA key specs)" />.
+                </dd>
+              </div>
+            </dl>
+
+            <p className="mt-4 text-sm leading-relaxed">
+              Evidence comes in three strengths. A vendor page <strong>documents</strong> a feature.
+              Your settings show it is <strong>configured</strong>. Only looking at a real connection
+              or signature shows it was <strong>observed</strong> in use.
+            </p>
+
+            <ExerciseQuestion
+              checkId="act-aws-purpose"
+              prompt="A team starts signing with an ML-DSA key in KMS. What does that tell them about how their application's connections agree on a key?"
+              options={[
+                {
+                  id: "traffic-pq",
+                  text: "Those connections now use post-quantum key agreement.",
+                },
+                {
+                  id: "nothing",
+                  text: "Nothing. Signing and key agreement are different jobs.",
+                },
+                {
+                  id: "recorded-safe",
+                  text: "Their recorded traffic can no longer be attacked later.",
+                },
+              ]}
+              correctId="nothing"
+              correctNote={
+                <>
+                  ML-DSA is a signature scheme
+                  <ClaimRef id="fips-204-final" label=" (FIPS 204)" />. To learn how a connection
+                  agreed on a key, look at that connection.
+                </>
+              }
+              wrongNote={
+                <>
+                  Signing proves who made something. Key agreement keeps a conversation secret. Turning
+                  on one does not turn on the other, and neither changes traffic that was already
+                  recorded.
+                </>
+              }
+              actionText="Record each capability you plan to rely on at its evidence level: documented, configured, or observed."
+            />
+
+          </section>
+
+          {/* -------------------------------------------------------------- */}
+          {/* 4. Migration timing exercise */}
+          {/* -------------------------------------------------------------- */}
+          <section
+            id="exercise-migration"
+            aria-labelledby="exercise-migration-heading"
+            className="scroll-mt-20 border-t-2 border-foreground/80 pt-5"
+          >
+            <h2 id="exercise-migration-heading" className="text-xl font-semibold tracking-tight">
+              Count what is exposed
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              This is the lesson's example. One item is sent every six months from Year 0, and someone
+              records them all. The switch to hybrid protection finishes in Year 2. Every item must
+              stay secret for 10 years. Assume an attack on classical protection arrives in Year 5.
+            </p>
+
+            <ExerciseQuestion
+              checkId="act-migration-count"
+              prompt="How many recorded items are exposed?"
+              options={migrationOptions}
+              correctId={migrationCorrectId}
+              correctNote={migrationCorrectNote}
+              wrongNote={migrationWrongNote}
+              actionText="Record the confidentiality lifetime and its basis for the flow you plan to migrate. What is exposed depends on it."
+            />
+
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <Link
+                to="/understand"
+                className="rounded-md border border-border bg-white px-4 py-2 text-sm font-medium hover:bg-secondary"
+              >
+                Open the lesson
+              </Link>
+            </div>
+
+          </section>
+
+          {/* -------------------------------------------------------------- */}
+          {/* 5. Private-PKI exercise */}
+          {/* -------------------------------------------------------------- */}
+          <section
+            id="exercise-pki"
+            aria-labelledby="exercise-pki-heading"
+            className="scroll-mt-20 border-t-2 border-foreground/80 pt-5"
+          >
+            <h2 id="exercise-pki-heading" className="text-xl font-semibold tracking-tight">
+              Test a certificate with its verifier
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              A private certificate authority issues a certificate that carries a post-quantum ML-DSA
+              key
+              <ClaimRef id="fips-204-final" label=" (FIPS 204)" />. Issuing it works. Then one older
+              client refuses it.
+            </p>
+
+            <ArtifactBlock label="Synthetic scenario" text={PKI_SCENARIO} />
+
+            <ExerciseQuestion
+              checkId="act-pki-acceptance"
+              prompt="Issuing the certificate succeeded. Does that prove every client will accept it?"
+              options={[
+                {
+                  id: "yes",
+                  text: "Yes. Issuance succeeded, so the path validates everywhere.",
+                },
+                {
+                  id: "no",
+                  text: "No. Acceptance is decided by each relying party when it parses and validates the path.",
+                },
+                {
+                  id: "depends",
+                  text: "It depends entirely on the subject key algorithm.",
+                },
+              ]}
+              correctId="no"
+              correctNote={
+                <>
+                  The CA builds and signs the certificate; each relying party then parses it, builds
+                  a path to a trust anchor, checks constraints and status, and applies its own policy
+                  and algorithm support. RFC 5280 defines those path rules
+                  <ClaimRef id="rfc5280-path-validation" label=" (RFC 5280)" />, and the rejecting
+                  client shows they can disagree with a successful issuance.
+                </>
+              }
+              wrongNote={
+                <>
+                  Issuance and acceptance are different events. The CA builds and signs the
+                  certificate; each relying party separately parses it, builds the path, checks
+                  constraints and status, and applies its own policy and algorithm support. The
+                  rejecting client is direct evidence that acceptance is not guaranteed by issuance.
+                </>
+              }
+              actionText="Run a path validation test on the client that rejected the certificate and record where it fails."
+            />
+
+            <p className="mt-5 text-sm leading-relaxed text-muted-foreground">
+              The useful next step is small: run path validation on the client that refused, and
+              record where it fails. Changing the key and the trust store together would hide which one
+              was the cause. The certificate's post-quantum key also says nothing about how the
+              connection agreed on its traffic key.
+            </p>
+          </section>
+
+          {/* -------------------------------------------------------------- */}
+          {/* Exit */}
+          {/* -------------------------------------------------------------- */}
+          <section aria-labelledby="act-exit-heading" className="scroll-mt-20 border-t-2 border-foreground/80 pt-5">
+            <h2 id="act-exit-heading" className="text-lg font-semibold">
+              Take this to the worksheet
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              The actions you added are waiting there. So are{" "}
+              <Link id="vendor-questions" to="/assess#vendor-questions" className="text-link underline underline-offset-2">
+                ten questions to send a vendor
+              </Link>{" "}
+              and{" "}
+              <Link id="decision-framework" to="/assess#decision-framework" className="text-link underline underline-offset-2">
+                eight steps for planning a rollout
+              </Link>
+              .
+            </p>
+            <Link
+              to="/assess"
+              className="mt-4 inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            >
+              Record this in the worksheet
+            </Link>
+          </section>
+        </div>
       </div>
     </div>
   );

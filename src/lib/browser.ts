@@ -48,12 +48,3 @@ export function downloadText(filename: string, text: string): DownloadResult {
     return { ok: false, error: "The download failed. Copy the text instead." };
   }
 }
-
-/** True when the visitor asked for reduced motion. Safe at render time via matchMedia guard. */
-export function prefersReducedMotion(): boolean {
-  try {
-    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  } catch {
-    return false;
-  }
-}

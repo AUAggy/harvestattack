@@ -3,6 +3,7 @@ import {
   buildCohorts,
   cutoverMonth,
   deriveScenario,
+  formatDuration,
   formatMonth,
   known,
   protectionAt,
@@ -31,11 +32,17 @@ describe("month arithmetic", () => {
     expect(cutoverMonth({ ...base, migrationStartMonth: 0, migrationDurationMonths: 18 })).toBe(18);
   });
 
-  it("formats month offsets without timezone drift", () => {
-    expect(formatMonth(0)).toBe("Jan 2026");
-    expect(formatMonth(1)).toBe("Feb 2026");
-    expect(formatMonth(12)).toBe("Jan 2027");
-    expect(formatMonth(-1)).toBe("Dec 2025");
+  it("formats offsets as relative years, never calendar dates", () => {
+    expect(formatMonth(0)).toBe("Year 0");
+    expect(formatMonth(24)).toBe("Year 2");
+    expect(formatMonth(30)).toBe("Year 2.5");
+    expect(formatMonth(-24)).toBe("Year -2");
+  });
+
+  it("formats lengths of time", () => {
+    expect(formatDuration(6)).toBe("6 months");
+    expect(formatDuration(12)).toBe("1 year");
+    expect(formatDuration(84)).toBe("7 years");
   });
 });
 
@@ -75,6 +82,9 @@ describe("capture and recording semantics", () => {
   it("does not mark cohorts recorded when capture is not assumed", () => {
     const result = deriveScenario({ ...base, assumeCapture: false }, 60);
     for (const c of result.cohorts) expect(c.recorded).toBe(false);
+    // With nothing recorded there is no copy to expose.
+    expect(result.overlapCount).toBe(0);
+    expect(result.overlapUnknownCount).toBe(0);
   });
 
   it("records cohorts only once the view month reaches them", () => {
@@ -129,21 +139,43 @@ describe("determinism and bounds", () => {
     expect(replayIsDeterministic(base, [0, 48, 96, 144, 96, 48, 0])).toBe(true);
   });
 
-  it("clamps out-of-bounds inputs and reports the adjustment", () => {
-    const checked = validateScenario({
-      ...base,
-      migrationStartMonth: 999,
-      migrationDurationMonths: -5,
-      horizonMonths: 100000,
-      attackAssumption: { kind: "assumed", month: 99999 },
-    });
-    expect(checked.ok).toBe(false);
-    expect(checked.issues.length).toBeGreaterThanOrEqual(3);
-    expect(checked.value.migrationStartMonth).toBe(120);
-    expect(checked.value.migrationDurationMonths).toBe(0);
-    expect(checked.value.attackAssumption.kind === "assumed" && checked.value.attackAssumption.month).toBe(
-      checked.value.horizonMonths,
+  it("clamps out-of-bounds inputs", () => {
+    const checked = validateScenario(
+      {
+        ...base,
+        migrationStartMonth: 999,
+        migrationDurationMonths: -5,
+        confidentialityLifetimeMonths: known(100000),
+        horizonMonths: 20000,
+        attackAssumption: { kind: "assumed", month: 99999 },
+      },
+      base,
     );
+    expect(checked).toMatchObject({
+      migrationStartMonth: 120,
+      migrationDurationMonths: 0,
+      confidentialityLifetimeMonths: known(480),
+      horizonMonths: 480,
+      attackAssumption: { kind: "assumed", month: 480 },
+    });
+    expect(buildCohorts(checked).length).toBeLessThan(100);
+  });
+
+  it("allows an attack date as early as the included history, and no earlier", () => {
+    const at = (month: number) =>
+      validateScenario({ ...base, attackAssumption: { kind: "assumed", month } }, base).attackAssumption;
+    expect(at(-24)).toEqual({ kind: "assumed", month: -24 });
+    expect(at(12)).toEqual({ kind: "assumed", month: 12 });
+    expect(at(-60)).toEqual({ kind: "assumed", month: -24 });
+  });
+
+  it("falls back when a value is missing or is not a number", () => {
+    expect(validateScenario({}, base)).toEqual(base);
+    expect(validateScenario({ horizonMonths: NaN, migrationDurationMonths: "9" as never }, base)).toEqual(base);
+  });
+
+  it("leaves a valid scenario unchanged", () => {
+    expect(validateScenario(base, base)).toEqual(base);
   });
 
   it("derives a thousand cohorts well under the responsiveness budget", () => {

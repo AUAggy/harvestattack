@@ -3,6 +3,7 @@ import { deriveScenario, known, unknown } from "@/domain/model";
 import {
   DEFAULT_SCENARIO,
   emptyFlow,
+  restoreSession,
   sessionReducer,
   type SessionState,
 } from "./session";
@@ -52,6 +53,36 @@ describe("sessionReducer: set-scenario", () => {
       scenario: { attackAssumption: { kind: "assumed", month: 36 } },
     });
     expect(patched.scenario.confidentialityLifetimeMonths).toEqual(known(120));
+  });
+});
+
+describe("sessionReducer: scenario limits", () => {
+  it("keeps every change inside the model bounds", () => {
+    const next = sessionReducer(baseState(), { type: "set-scenario", scenario: { horizonMonths: 20000 } });
+    expect(next.scenario.horizonMonths).toBe(480);
+  });
+});
+
+describe("restoreSession", () => {
+  it("rejects anything that is not a saved session object", () => {
+    for (const bad of [null, 7, "x", []]) expect(restoreSession(bad)).toBeNull();
+  });
+
+  it("clamps the scenario and repairs damaged records", () => {
+    const restored = restoreSession({
+      scenario: { ...DEFAULT_SCENARIO, horizonMonths: 99999, attackAssumption: { kind: "nonsense" } },
+      flows: [{ localId: "f1", label: "Kept", evidence: "not a list", owner: null }, { label: "no id" }, 3],
+      pkiReviews: "not a list",
+      actions: [{ localId: "a1", text: "Keep me" }],
+    });
+    expect(restored?.scenario.horizonMonths).toBe(480);
+    expect(restored?.scenario.attackAssumption).toEqual(DEFAULT_SCENARIO.attackAssumption);
+    expect(restored?.flows).toHaveLength(1);
+    expect(restored?.flows[0]).toMatchObject({ localId: "f1", label: "Kept", evidence: [], owner: "" });
+    expect(restored?.signingAssets).toEqual([]);
+    expect(restored?.pkiReviews).toEqual([]);
+    expect(restored?.actions).toEqual([{ localId: "a1", text: "Keep me" }]);
+    expect(restored?.saveOnThisDevice).toBe(true);
   });
 });
 

@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, NavLink, Outlet } from "react-router-dom";
-import { Menu, X, Zap } from "lucide-react";
+import { Link, NavLink, Outlet, useLocation, useNavigationType } from "react-router-dom";
+import { Logo } from "@/components/Logo";
+import { pageFor } from "@/content/pages";
+import { REPORT_MAILTO } from "@/lib/contact";
 
 const navItems = [
   { to: "/understand", label: "Lesson" },
   { to: "/learn", label: "Concepts" },
   { to: "/assess", label: "Worksheet" },
-  { to: "/act", label: "Actions" },
+  { to: "/act", label: "Exercises" },
   { to: "/share", label: "Briefing" },
 ];
 
@@ -33,7 +35,78 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
+/**
+ * What a browser does for free on a full page load, and a client-side route
+ * change does not: set the title, scroll to the top or to the #target, and move
+ * focus so screen readers announce the new page.
+ *
+ * Back and forward return to the earlier position. The browser would try that
+ * before React has drawn the page, and stop short on a longer one, so positions
+ * are kept here, per history entry. Reloads stay with the browser.
+ */
+const scrollPositions = new Map<string, number>();
+
+function useRouteChange() {
+  const { pathname, hash, key } = useLocation();
+  const navigationType = useNavigationType();
+  const firstRender = useRef(true);
+
+  useEffect(() => {
+    document.title = pageFor(pathname).title;
+  }, [pathname]);
+
+  useEffect(() => {
+    // The router keeps its entry key in history.state. Two kinds of entry have none: the first
+    // page of a visit, which the router calls "default", and a plain #link, which needs no record
+    // because returning to it goes to its target.
+    const remember = () => {
+      const entryKey = window.history.state?.key;
+      if (entryKey || !window.location.hash) scrollPositions.set(entryKey ?? "default", window.scrollY);
+    };
+    const handBack = () => {
+      window.history.scrollRestoration = "auto";
+    };
+    window.history.scrollRestoration = "manual";
+    remember();
+    window.addEventListener("scroll", remember, { passive: true });
+    window.addEventListener("pagehide", handBack);
+    return () => {
+      handBack();
+      window.removeEventListener("scroll", remember);
+      window.removeEventListener("pagehide", handBack);
+    };
+  }, []);
+
+  useEffect(() => {
+    const isFirst = firstRender.current;
+    firstRender.current = false;
+    if (navigationType === "POP" && !(isFirst && hash)) {
+      // A plain #link on the same page makes an entry without a router key. Go to its target.
+      if (key === "default" && hash) {
+        document.getElementById(hash.slice(1))?.scrollIntoView();
+        return;
+      }
+      const saved = scrollPositions.get(key);
+      if (!isFirst && saved !== undefined) window.scrollTo({ top: saved, behavior: "instant" });
+      return;
+    }
+
+    const target = hash ? document.getElementById(hash.slice(1)) : null;
+    if (target) target.scrollIntoView({ behavior: "instant" });
+    else window.scrollTo({ top: 0, behavior: "instant" });
+    // Arriving may not fire a scroll event, so note the position here too.
+    scrollPositions.set(key, window.scrollY);
+    if (isFirst) return;
+
+    const focusTarget = target ?? document.querySelector<HTMLElement>("#main-content h1");
+    focusTarget?.setAttribute("tabindex", "-1");
+    focusTarget?.focus({ preventScroll: true });
+    // location.key changes on every navigation, including one to the same address.
+  }, [key, hash, navigationType]);
+}
+
 export default function Layout() {
+  useRouteChange();
   const [menuOpen, setMenuOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -57,9 +130,7 @@ export default function Layout() {
       <header className="sticky top-0 z-50 border-b border-border bg-white/90 backdrop-blur-sm">
         <div className="container flex h-14 items-center justify-between px-4 sm:px-6">
           <Link to="/" className="flex items-center gap-2" aria-label="HarvestAttack home">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
-              <Zap className="h-4 w-4 text-link" aria-hidden="true" />
-            </div>
+            <Logo className="h-7 w-7" />
             <span className="text-sm font-semibold text-foreground">HarvestAttack</span>
           </Link>
 
@@ -70,17 +141,12 @@ export default function Layout() {
           <button
             ref={triggerRef}
             type="button"
-            className="inline-flex items-center gap-2 rounded-md border border-border bg-white px-3 py-2 text-sm font-medium md:hidden"
+            className="rounded-md border border-border bg-white px-3 py-2 text-sm font-medium md:hidden"
             aria-expanded={menuOpen}
             aria-controls="mobile-menu"
             onClick={() => setMenuOpen((open) => !open)}
           >
-            {menuOpen ? (
-              <X className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <Menu className="h-4 w-4" aria-hidden="true" />
-            )}
-            Menu
+            {menuOpen ? "Close menu" : "Menu"}
           </button>
         </div>
 
@@ -95,7 +161,7 @@ export default function Layout() {
         )}
       </header>
 
-      <main id="main-content">
+      <main id="main-content" tabIndex={-1} className="outline-none">
         <Outlet />
       </main>
 
@@ -115,25 +181,20 @@ export default function Layout() {
                   miaggy.com
                 </a>
                 . It explains how recorded traffic can be attacked later and what evidence helps you
-                plan. It does not inspect your connection, detect interception, or assess any
-                organization.
+                plan.
               </p>
             </div>
             <nav aria-label="Site information" className="flex flex-col gap-2 text-sm">
               <Link to="/sources" className="text-link hover:underline">
-                Sources and claim status
+                Sources
               </Link>
-              <Link to="/updates" className="text-link hover:underline">
-                Updates and corrections
-              </Link>
-              <Link to="/share" className="text-link hover:underline">
-                Briefing
-              </Link>
+              <a href={REPORT_MAILTO} className="text-link hover:underline">
+                Report an error
+              </a>
             </nav>
           </div>
           <p className="mt-8 text-xs leading-relaxed text-muted-foreground">
-            Content is reviewed on a schedule shown on the Sources page. Each claim carries its own
-            checked date. For real security decisions, consult a qualified professional who knows
+            Each claim shows the date it was last checked. For real security decisions, consult a qualified professional who knows
             your systems.
           </p>
         </div>

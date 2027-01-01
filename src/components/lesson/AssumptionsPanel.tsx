@@ -1,187 +1,170 @@
-import { known, unknown, SCENARIO_BOUNDS, type ScenarioInputs } from "@/domain/model";
+import { useState } from "react";
+import { SCENARIO_BOUNDS, formatMonth, known, unknown, type ScenarioInputs } from "@/domain/model";
 import type { SessionAction } from "@/state/session";
-import { formatMonth } from "@/domain/model";
 
-interface AssumptionsPanelProps {
-  scenario: ScenarioInputs;
-  dispatch: (action: SessionAction) => void;
-}
+/** Items are sent every six months, so the controls move in half years. */
+const STEP_YEARS = 0.5;
+const HORIZON_OPTIONS = [120, 240, 360, 480];
 
-function NumberField({
+/**
+ * A slider with a number box beside it, both in years. The box keeps whatever
+ * is being typed and passes on only values inside the limits. Leaving the box
+ * settles it on the nearest allowed value.
+ */
+function YearsField({
   id,
   label,
   help,
-  value,
-  min,
-  max,
+  months,
+  minMonths,
+  maxMonths,
   onChange,
-  suffix,
 }: {
   id: string;
   label: string;
-  help?: string;
-  value: number;
-  min: number;
-  max: number;
-  onChange: (value: number) => void;
-  suffix?: string;
+  help: string;
+  months: number;
+  minMonths: number;
+  maxMonths: number;
+  onChange: (months: number) => void;
 }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const min = minMonths / 12;
+  const max = maxMonths / 12;
+  const value = Math.round((months / 12) * 10) / 10;
+  const commit = (years: number) => onChange(Math.round(years / STEP_YEARS) * STEP_YEARS * 12);
+
   return (
     <div>
-      <label htmlFor={id} className="block text-sm font-medium">
+      <label htmlFor={id} className="block text-sm font-semibold">
         {label}
       </label>
-      {help && (
-        <p id={`${id}-help`} className="mt-0.5 text-xs text-muted-foreground">
-          {help}
-        </p>
-      )}
+      <p id={`${id}-help`} className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+        {help}
+      </p>
       <div className="mt-1.5 flex items-center gap-3">
         <input
           id={id}
           type="range"
           min={min}
           max={max}
-          step={1}
+          step={STEP_YEARS}
           value={value}
-          aria-describedby={help ? `${id}-help` : undefined}
-          onChange={(event) => onChange(Number(event.target.value))}
-          className="h-2 w-full cursor-pointer appearance-none rounded-full bg-surface-3 accent-link"
+          aria-describedby={`${id}-help`}
+          onChange={(event) => commit(Number(event.target.value))}
+          className="h-2 w-full min-w-0 cursor-pointer appearance-none rounded-full bg-surface-3 accent-link"
         />
-        <span className="flex items-center gap-1">
-          <input
-            id={`${id}-number`}
-            type="number"
-            min={min}
-            max={max}
-            value={value}
-            aria-label={`${label} (months)`}
-            onChange={(event) => {
-              const next = Number(event.target.value);
-              if (!Number.isNaN(next)) onChange(next);
-            }}
-            className="w-16 rounded-md border border-input bg-white px-2 py-1 text-right font-mono text-sm"
-          />
-          <span className="text-xs text-muted-foreground">{suffix ?? "mo"}</span>
-        </span>
+        <input
+          type="number"
+          min={min}
+          max={max}
+          step={STEP_YEARS}
+          value={draft ?? value}
+          aria-label={`${label}, in years`}
+          onChange={(event) => {
+            const text = event.target.value;
+            setDraft(text);
+            const years = Number(text);
+            if (text !== "" && years >= min && years <= max) commit(years);
+          }}
+          onBlur={() => {
+            if (draft) commit(Math.min(max, Math.max(min, Number(draft))));
+            setDraft(null);
+          }}
+          className="w-16 rounded-md border border-input bg-white px-2 py-1 text-right text-sm"
+        />
+        <span className="text-xs text-muted-foreground">years</span>
       </div>
     </div>
   );
 }
 
 /**
- * The assumptions rail. Every control shows units and bounds and has a numeric
- * alternative to the slider. Changing any input pauses playback and re-derives
- * the scenario; the previous view is a changed educational scenario, not a
- * rewritten history.
+ * The lesson controls. Three come first because they decide the result: when
+ * the migration finishes, how long the data must stay secret, and when the
+ * attack is assumed to arrive. The rest sit under "More settings".
  */
-export function AssumptionsPanel({ scenario, dispatch }: AssumptionsPanelProps) {
+export function AssumptionsPanel({
+  scenario,
+  dispatch,
+}: {
+  scenario: ScenarioInputs;
+  dispatch: (action: SessionAction) => void;
+}) {
   const b = SCENARIO_BOUNDS;
   const set = (patch: Partial<ScenarioInputs>) => dispatch({ type: "set-scenario", scenario: patch });
 
-  const lifetimeKnown = scenario.confidentialityLifetimeMonths.kind === "known";
-  const lifetimeValue =
-    scenario.confidentialityLifetimeMonths.kind === "known"
-      ? scenario.confidentialityLifetimeMonths.value
-      : 120;
-  const assumption = scenario.attackAssumption;
+  const lifetime = scenario.confidentialityLifetimeMonths;
+  const attack = scenario.attackAssumption;
+  const earliest = scenario.includeHistoricalCohorts ? -b.historyBackMonths : 0;
+  const horizons = [...new Set([...HORIZON_OPTIONS, scenario.horizonMonths])].sort((x, y) => x - y);
 
   return (
-    <section aria-labelledby="assumptions-heading" className="space-y-5">
+    <section aria-labelledby="assumptions-heading" className="space-y-6">
       <h2 id="assumptions-heading" className="text-lg font-semibold">
-        Assumptions
+        Change the assumptions
       </h2>
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        These are your teaching assumptions. Changing them edits the example; it does not
-        change what an attacker already holds.
-      </p>
 
-      <NumberField
-        id="migration-start"
-        label="Migration starts"
-        help="Months from the reference month (Jan 2026) until the migration begins."
-        value={scenario.migrationStartMonth}
-        min={b.migrationStartMonth.min}
-        max={b.migrationStartMonth.max}
-        onChange={(migrationStartMonth) => set({ migrationStartMonth })}
+      <YearsField
+        id="migration-finish"
+        label="Migration finishes"
+        help="From this date, everything new is sent with hybrid protection."
+        months={scenario.migrationStartMonth + scenario.migrationDurationMonths}
+        minMonths={b.migrationDurationMonths.min}
+        maxMonths={b.migrationDurationMonths.max}
+        onChange={(migrationDurationMonths) => set({ migrationStartMonth: 0, migrationDurationMonths })}
       />
 
-      <NumberField
-        id="migration-duration"
-        label="Migration duration"
-        help="Months from start until this path sends everything with hybrid protection."
-        value={scenario.migrationDurationMonths}
-        min={b.migrationDurationMonths.min}
-        max={b.migrationDurationMonths.max}
-        onChange={(migrationDurationMonths) => set({ migrationDurationMonths })}
-      />
-
-      <fieldset>
-        <legend className="text-sm font-medium">Confidentiality lifetime</legend>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          How long a transmitted item must stay secret. "Unknown" is a normal answer.
-        </p>
-        <div className="mt-2 flex gap-4 text-sm">
-          <label className="flex items-center gap-2">
-            <input
-              type="radio"
-              name="lifetime-kind"
-              checked={lifetimeKnown}
-              onChange={() => set({ confidentialityLifetimeMonths: known(lifetimeValue) })}
-            />
-            Known
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="radio"
-              name="lifetime-kind"
-              checked={!lifetimeKnown}
-              onChange={() => set({ confidentialityLifetimeMonths: unknown() })}
-            />
-            Unknown
-          </label>
-        </div>
-        {lifetimeKnown && (
-          <div className="mt-2">
-            <NumberField
-              id="lifetime-months"
-              label="Lifetime length"
-              value={lifetimeValue}
-              min={1}
-              max={480}
-              onChange={(value) => set({ confidentialityLifetimeMonths: known(value) })}
-            />
-            <p className="mt-1 text-xs text-muted-foreground">
-              An item sent now stays in the chosen window until {formatMonth(lifetimeValue)}.
-            </p>
-          </div>
+      <div>
+        {lifetime.kind === "known" ? (
+          <YearsField
+            id="lifetime"
+            label="Data must stay secret for"
+            help="Counted from the day each item is sent."
+            months={lifetime.value}
+            minMonths={b.confidentialityLifetimeMonths.min}
+            maxMonths={b.confidentialityLifetimeMonths.max}
+            onChange={(value) => set({ confidentialityLifetimeMonths: known(value) })}
+          />
+        ) : (
+          <p className="text-sm font-semibold">Data must stay secret for: unknown</p>
         )}
-      </fieldset>
+        <label className="mt-2 flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={lifetime.kind === "unknown"}
+            onChange={(event) =>
+              set({ confidentialityLifetimeMonths: event.target.checked ? unknown() : known(120) })
+            }
+          />
+          I do not know how long
+        </label>
+      </div>
 
       <fieldset>
-        <legend className="text-sm font-medium">Hypothetical attacker capability</legend>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          A what-if month when the classical operation could be attacked. This is an assumption, not
-          a forecast.
+        <legend className="text-sm font-semibold">Attack date</legend>
+        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+          A what-if date you choose. Nobody can tell you the real one.
         </p>
         <div className="mt-2 space-y-2 text-sm">
           <label className="flex items-center gap-2">
             <input
               type="radio"
               name="attack-assumption"
-              checked={assumption.kind === "assumed"}
-              onChange={() => set({ attackAssumption: { kind: "assumed", month: Math.min(60, scenario.horizonMonths) } })}
+              checked={attack.kind === "assumed"}
+              onChange={() => set({ attackAssumption: { kind: "assumed", month: 60 } })}
             />
-            Assume an attack from a chosen month
+            Assume an attack from a chosen date
           </label>
-          {assumption.kind === "assumed" && (
+          {attack.kind === "assumed" && (
             <div className="pl-6">
-              <NumberField
-                id="capability-month"
-                label="Capability month"
-                value={assumption.month}
-                min={-b.historyBackMonths}
-                max={scenario.horizonMonths}
+              <YearsField
+                id="attack-date"
+                label="Attack becomes possible"
+                help="From this date, classical protection can be broken."
+                months={attack.month}
+                minMonths={earliest}
+                maxMonths={scenario.horizonMonths}
                 onChange={(month) => set({ attackAssumption: { kind: "assumed", month } })}
               />
             </div>
@@ -190,16 +173,16 @@ export function AssumptionsPanel({ scenario, dispatch }: AssumptionsPanelProps) 
             <input
               type="radio"
               name="attack-assumption"
-              checked={assumption.kind === "none-within-horizon"}
+              checked={attack.kind === "none-within-horizon"}
               onChange={() => set({ attackAssumption: { kind: "none-within-horizon" } })}
             />
-            Assume no attack within the horizon
+            Assume no attack in the years shown
           </label>
           <label className="flex items-center gap-2">
             <input
               type="radio"
               name="attack-assumption"
-              checked={assumption.kind === "unknown"}
+              checked={attack.kind === "unknown"}
               onChange={() => set({ attackAssumption: { kind: "unknown" } })}
             />
             Leave this unknown
@@ -207,9 +190,9 @@ export function AssumptionsPanel({ scenario, dispatch }: AssumptionsPanelProps) 
         </div>
       </fieldset>
 
-      <fieldset>
-        <legend className="text-sm font-medium">Scope</legend>
-        <div className="mt-2 space-y-2 text-sm">
+      <details className="border-t border-border pt-4">
+        <summary className="cursor-pointer text-sm font-semibold">More settings</summary>
+        <div className="mt-3 space-y-4 text-sm">
           <label className="flex items-start gap-2">
             <input
               type="checkbox"
@@ -217,12 +200,7 @@ export function AssumptionsPanel({ scenario, dispatch }: AssumptionsPanelProps) 
               onChange={(event) => set({ assumeCapture: event.target.checked })}
               className="mt-1"
             />
-            <span>
-              Assume the illustrated path was recorded
-              <span className="block text-xs text-muted-foreground">
-                A teaching assumption. The site never observes or detects interception.
-              </span>
-            </span>
+            <span>Assume someone recorded this traffic</span>
           </label>
           <label className="flex items-start gap-2">
             <input
@@ -231,34 +209,38 @@ export function AssumptionsPanel({ scenario, dispatch }: AssumptionsPanelProps) 
               onChange={(event) => set({ includeHistoricalCohorts: event.target.checked })}
               className="mt-1"
             />
-            <span>
-              Include earlier cohorts (back to {formatMonth(-b.historyBackMonths)})
-              <span className="block text-xs text-muted-foreground">
-                Adds two years of illustrative history before the reference month.
-              </span>
-            </span>
+            <span>Include the two years before {formatMonth(0)}</span>
           </label>
+          <div>
+            <label htmlFor="horizon" className="block font-medium">
+              Years shown
+            </label>
+            <select
+              id="horizon"
+              value={scenario.horizonMonths}
+              onChange={(event) => set({ horizonMonths: Number(event.target.value) })}
+              className="mt-1 rounded-md border border-input bg-white px-2 py-1"
+            >
+              {horizons.map((months) => (
+                <option key={months} value={months}>
+                  {Math.round(months / 1.2) / 10} years
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Anything later is outside the example. That does not make it safe.
+            </p>
+          </div>
         </div>
-      </fieldset>
-
-      <NumberField
-        id="horizon-months"
-        label="Model horizon"
-        help="How far the example reaches. Beyond it is outside the model, not safe."
-        value={scenario.horizonMonths}
-        min={b.horizonMonths.min}
-        max={b.horizonMonths.max}
-        onChange={(horizonMonths) => set({ horizonMonths })}
-      />
+      </details>
 
       <button
         type="button"
         onClick={() => dispatch({ type: "reset-scenario" })}
         className="rounded-md border border-border bg-white px-3 py-2 text-sm font-medium hover:bg-secondary"
       >
-        Reset example
+        Reset the example
       </button>
     </section>
   );
 }
-

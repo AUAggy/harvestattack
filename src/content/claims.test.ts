@@ -47,21 +47,26 @@ describe("claim registry", () => {
 
   it("flags overdue reviews without deleting the claim", () => {
     const claim = getClaim("fips-203-final");
-    expect(isReviewOverdue(claim, "2027-02-01")).toBe(true);
-    expect(isReviewOverdue(claim, "2026-11-01")).toBe(false);
+    expect(isReviewOverdue(claim, "2099-01-01")).toBe(true);
+    expect(isReviewOverdue(claim, CONTENT_DATE)).toBe(false);
     expect(isActiveClaim(claim)).toBe(true);
   });
 
-  it("keeps draft policy claims marked as drafts", () => {
-    const draft = getClaim("ir8547-draft-transition");
-    expect(draft.sourceType).toBe("policy");
-    expect(draft.statement.toLowerCase()).toContain("draft");
+  it("keeps superseded claims, each pointing at an active replacement", () => {
+    for (const [oldId, newId] of [
+      ["ir8547-draft-transition", "ir8547-final-transition"],
+      ["nsm10-federal-scope", "us-federal-migration-dates"],
+    ]) {
+      expect(getClaim(oldId).supersededBy).toBe(newId);
+      expect(isActiveClaim(getClaim(oldId))).toBe(false);
+      expect(isActiveClaim(getClaim(newId))).toBe(true);
+    }
   });
 
-  it("scopes NSM-10 to National Security Systems", () => {
-    const claim = getClaim("nsm10-federal-scope");
-    expect(claim.statement).toContain("National Security Systems");
-    expect(claim.applicability).toContain("not set a deadline for the private sector");
+  it("never presents government dates as a general deadline", () => {
+    for (const id of ["ir8547-final-transition", "us-federal-migration-dates", "cnsa2-nss-scope"]) {
+      expect(getClaim(id).applicability).toMatch(/no(t set a)? general deadline for private organizations/);
+    }
   });
 
   it("records missing KMS telemetry as unknown rather than classical", () => {

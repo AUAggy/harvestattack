@@ -1,6 +1,6 @@
 @font-face {
   font-family: 'DM Sans';
-  src: url('/fonts/DMSans-Variable.ttf') format('truetype-variations');
+  src: url('/fonts/DMSans-Variable.woff2') format('woff2');
   font-weight: 100 1000;
   font-style: normal;
   font-display: swap;
@@ -8,7 +8,7 @@
 
 @font-face {
   font-family: 'Azeret Mono';
-  src: url('/fonts/AzeretMono-Variable.ttf') format('truetype-variations');
+  src: url('/fonts/AzeretMono-Variable.woff2') format('woff2');
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -51,7 +51,7 @@
     --caution: 35 92% 32%;
     --caution-foreground: 0 0% 100%;
     --unknown: 215 15% 50%;
-    --cool: 200 45% 32%;
+    --cool: 198 100% 28%;
     --cool-foreground: 0 0% 100%;
 
     /* Darker orange for small accent text and filled controls (5.8:1 on white). */
@@ -108,6 +108,12 @@
     font-feature-settings: "rlig" 1, "calt" 1;
   }
 
+  /* Show code exactly as typed: this font would draw "768x25519" with a multiplication sign. */
+  .font-mono,
+  pre {
+    font-feature-settings: "liga" 0, "calt" 0;
+  }
+
   /* Visible focus for keyboard users on every interactive element */
   :focus-visible {
     outline: 2px solid hsl(var(--ring));
@@ -128,30 +134,22 @@
   /* Classical protection pattern: diagonal stripes, neutral ink */
   .pattern-classical {
     background-image: repeating-linear-gradient(
-      45deg,
+      -45deg,
       hsl(231 10% 45%) 0,
       hsl(231 10% 45%) 2px,
       hsl(40 15% 88%) 2px,
-      hsl(40 15% 88%) 7px
+      hsl(40 15% 88%) 5px
     );
   }
 
-  /* Hybrid protection pattern: solid cool tone */
-  .pattern-hybrid {
-    background-color: hsl(var(--cool));
-  }
-
-  /* Overlap at the assumed capability month: amber outline emphasis */
-  .overlap-yes {
-    box-shadow: inset 0 0 0 2px hsl(var(--caution));
-  }
-
-  .overlap-unknown {
-    box-shadow: inset 0 0 0 2px hsl(var(--unknown));
-  }
-
-  /* Reading column */
-  .reading {
-    @apply mx-auto w-full max-w-[72ch];
+  /* The same stripes in amber: classical, and exposed at the assumed attack date */
+  .pattern-exposed {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      hsl(var(--caution)) 0,
+      hsl(var(--caution)) 2px,
+      #fdeed9 2px,
+      #fdeed9 5px
+    );
   }
 }

@@ -57,6 +57,54 @@ describe("briefing snapshot", () => {
     }
   });
 
+  it("carries every recorded fact in every format", () => {
+    const state = stateWithContent();
+    state.flows[0] = {
+      ...state.flows[0],
+      scope: "SCOPE-X",
+      lifetimeMonths: 84,
+      lifetimeBasis: "BASIS-X",
+      knownAlgorithms: "ALGO-X",
+      dependencies: "DEPS-X",
+      nextAction: "NEXT-X",
+      nextActionTargetDate: "2030-01-02",
+      evidence: [
+        { localId: "e1", subject: "SUBJECT-X", purpose: "key-establishment", level: "observed", note: "NOTE-X", nextCheck: "CHECK-X" },
+      ],
+    };
+    state.pkiReviews[0] = {
+      ...state.pkiReviews[0],
+      owner: "PKI-OWNER-X",
+      purpose: "PKI-PURPOSE-X",
+      relyingPartyGroup: "RP-X",
+      exclusions: "EXCLUDE-X",
+      nextTest: "TEST-X",
+      components: [
+        { localId: "c1", role: "issuing-ca", name: "CA-X", purpose: "CP-X", algorithms: "CALG-X", evidenceLevel: "configured", evidenceNote: "CNOTE-X", updateOwner: "COWNER-X" },
+      ],
+      requirements: [
+        { localId: "r1", authority: "AUTH-X", versionSection: "SECTION-X", status: "final", applicability: "applies", applicabilityBasis: "RBASIS-X", boundary: "BOUND-X", evidenceNote: "RNOTE-X", gap: "gap-identified", reviewerNote: "REV-X", reviewerRole: "ROLE-X", reviewedOn: "2029-09-09", nextAction: "RNEXT-X" },
+      ],
+    };
+    state.actions = [{ localId: "a1", text: "ACTION-X", owner: "AOWNER-X", targetDate: "2031-03-03" }];
+    const snapshot = buildSnapshot(state, fullSelection(state), FROZEN_TIME);
+    const json = formatBriefingJson(snapshot);
+    const facts = [...new Set(json.match(/[A-Z]+(?:-[A-Z]+)*-X\b/g))];
+    expect(facts.length).toBeGreaterThan(25);
+    facts.push("Platform team", "Device team", "2030-01-02", "2031-03-03", "2029-09-09", "Observed in use", "Configured locally");
+    for (const text of [formatBriefingText(snapshot), formatBriefingMarkdown(snapshot)]) {
+      expect(facts.filter((fact) => !text.includes(fact))).toEqual([]);
+      expect(text).toContain("7 years");
+    }
+  });
+
+  it("says nothing is recorded when recording is switched off", () => {
+    const state = stateWithContent();
+    state.scenario = { ...state.scenario, assumeCapture: false };
+    const snapshot = buildSnapshot(state, fullSelection(state), FROZEN_TIME);
+    expect(snapshot.scenario?.cohortExplanation).toContain("no recorded copies");
+  });
+
   it("includes the no-inspection scope statement", () => {
     const state = stateWithContent();
     const snapshot = buildSnapshot(state, fullSelection(state), FROZEN_TIME);

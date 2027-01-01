@@ -6,8 +6,7 @@ export default function NotFound() {
       <div className="mx-auto max-w-[72ch] text-center">
         <h1 className="text-3xl font-bold">Page not found</h1>
         <p className="mt-3 text-muted-foreground">
-          There is no page at this address. The site has six main routes: the lesson, concepts, the
-          worksheet, actions, the briefing, and sources.
+          There is no page at this address. The menu above lists every main page.
         </p>
         <Link
           to="/"

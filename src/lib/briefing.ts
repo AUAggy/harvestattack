@@ -5,7 +5,7 @@
  * (clipboard, download, mail) never author content. The snapshot contains only
  * what the visitor selects; nothing is transmitted anywhere by this module.
  */
-import { deriveScenario, formatMonth, known } from "@/domain/model";
+import { deriveScenario, formatDuration, formatMonth } from "@/domain/model";
 import {
   CRYPTO_PURPOSE_LABELS,
   EVIDENCE_LEVEL_LABELS,
@@ -14,7 +14,7 @@ import {
 } from "@/lib/contracts";
 import type { SessionState } from "@/state/session";
 
-export const EXPORT_SCHEMA_VERSION = 1;
+export const EXPORT_SCHEMA_VERSION = 2;
 
 export interface ExportSelection {
   includeScenario: boolean;
@@ -34,7 +34,7 @@ export interface ExportSnapshot {
   contentVersion: string;
   scopeStatement: string;
   scenario?: {
-    referenceMonth: string;
+    timeScale: string;
     captureAssumption: string;
     cutoverMonth: number;
     cutoverLabel: string;
@@ -52,7 +52,7 @@ export interface ExportSnapshot {
   limitations: string[];
 }
 
-export const CONTENT_VERSION = "2026-10-r3";
+export const CONTENT_VERSION = "2027-01-r1";
 
 const SCOPE_STATEMENT =
   "Educational self-assessment produced by harvestattack.com. The site inspected nothing: it did not observe any network, scan any system, or verify any claim below.";
@@ -60,7 +60,7 @@ const SCOPE_STATEMENT =
 function scenarioAttackLabel(state: SessionState): string {
   const a = state.scenario.attackAssumption;
   if (a.kind === "assumed") {
-    return `Hypothetical: from ${formatMonth(a.month)} (month ${a.month}), an attacker can break the pre-migration protection. You chose this date; the site does not predict it.`;
+    return `Hypothetical: from ${formatMonth(a.month)}, an attacker can break the pre-migration protection. You chose this date; the site does not predict it.`;
   }
   if (a.kind === "none-within-horizon") {
     return "No attack date was assumed within the horizon. That is a limit of the example, not evidence of safety.";
@@ -154,7 +154,7 @@ export function buildSnapshot(state: SessionState, selection: ExportSelection, g
         ? state.scenario.confidentialityLifetimeMonths.value
         : ("unknown" as const);
     scenario = {
-      referenceMonth: formatMonth(0),
+      timeScale: "Years count from the start of the example (Year 0). They are not calendar dates.",
       captureAssumption: state.scenario.assumeCapture
         ? "For this example we assume someone recorded everything on the path. It is a teaching assumption; nothing was observed."
         : "Recording is switched off in this example; the page shows no recorded copies.",
@@ -164,7 +164,9 @@ export function buildSnapshot(state: SessionState, selection: ExportSelection, g
       attackAssumption: scenarioAttackLabel(state),
       planningMargin: result.planningMargin.kind === "known" ? result.planningMargin.value : "unknown",
       cohortExplanation:
-        result.overlapCount > 0
+        !state.scenario.assumeCapture
+          ? "Recording is switched off, so this example has no recorded copies to attack later. That is a choice about the example, not evidence that nobody is recording."
+          : result.overlapCount > 0
           ? `Under the assumptions above, ${result.overlapCount} example ${result.overlapCount === 1 ? "item" : "items"} sent before the migration must still stay secret when the assumed attack arrives. Their only protection is the pre-migration kind, which the attack is assumed to break. Migration protects later transmissions; it does not change copies already recorded.`
           : result.overlapUnknownCount > 0
             ? `Whether some example items are exposed cannot be counted because an input is unknown (${result.overlapUnknownCount} items). Collecting that input is the next evidence step.`
@@ -204,158 +206,180 @@ export function buildSnapshot(state: SessionState, selection: ExportSelection, g
 
 const LINE = "-".repeat(64);
 
-export function formatBriefingText(snapshot: ExportSnapshot): string {
-  const out: string[] = [];
-  out.push("HARVESTATTACK EVIDENCE BRIEF");
-  out.push(LINE);
-  out.push(snapshot.scopeStatement);
-  out.push("");
-  out.push(`Generated: ${snapshot.generatedAt}  Content version: ${snapshot.contentVersion}`);
+/** One labelled fact. Both document formats print the same list. */
+type Fact = [label: string, value: unknown];
 
+const lifetimeText = (months: unknown): string => (typeof months === "number" ? formatDuration(months) : "unknown");
+
+function scenarioFacts(scenario: NonNullable<ExportSnapshot["scenario"]>): Fact[] {
+  const margin = scenario.planningMargin;
+  return [
+    ["Time scale", scenario.timeScale],
+    ["Recording", scenario.captureAssumption],
+    ["Switch to hybrid protection finishes", scenario.cutoverLabel],
+    ["Must stay secret for", lifetimeText(scenario.lifetimeMonths)],
+    ["Attack assumption", scenario.attackAssumption],
+    [
+      "Planning margin (attack date, minus secrecy lifetime, minus migration time)",
+      margin === "unknown" ? "unknown (inputs missing)" : `${margin} months`,
+    ],
+  ];
+}
+
+function assetFacts(asset: Record<string, unknown>): Fact[] {
+  const evidence = asset.evidence as Array<Record<string, unknown>>;
+  const facts: Fact[] = [
+    ["Owner", asset.owner],
+    ["Scope", asset.scope],
+    ["Lifetime", `${lifetimeText(asset.lifetimeMonths)}, basis: ${asset.lifetimeBasis}`],
+    ["Known algorithms", asset.knownAlgorithms],
+    ["Dependencies", asset.dependencies],
+  ];
+  if (evidence.length === 0) facts.push(["Evidence", "none recorded"]);
+  for (const e of evidence) {
+    facts.push([
+      "Evidence",
+      `${e.subject || "(unnamed subject)"} (${e.purpose}): ${e.level}${e.note ? `. Note: ${e.note}` : ""}${e.nextCheck ? `. Next check: ${e.nextCheck}` : ""}`,
+    ]);
+  }
+  facts.push(["Next action", `${asset.nextAction}${asset.nextActionTargetDate ? ` [by ${asset.nextActionTargetDate}]` : ""}`]);
+  return facts;
+}
+
+/** Join the parts that were filled in. */
+const filled = (parts: Fact[]): string =>
+  parts
+    .filter(([, value]) => value)
+    .map(([label, value]) => `${label}: ${value}`)
+    .join("; ");
+
+function reviewFacts(review: Record<string, unknown>): Fact[] {
+  return [
+    ["Trust context", review.trustContext],
+    ["Owner", review.owner],
+    ["Purpose", review.purpose],
+    ["Relying parties", review.relyingPartyGroup],
+    ["Exclusions", review.exclusions],
+    ...(review.components as Array<Record<string, unknown>>).map((c): Fact => [
+      "Component",
+      `${c.name} (${c.role}). ${filled([
+        ["Evidence", c.evidenceLevel],
+        ["Purpose", c.purpose],
+        ["Algorithms", c.algorithms],
+        ["Note", c.evidenceNote],
+        ["Update owner", c.updateOwner],
+      ])}`,
+    ]),
+    ...(review.requirements as Array<Record<string, unknown>>).map((r): Fact => [
+      "Requirement",
+      `${r.authority}. ${filled([
+        ["Section", r.versionSection],
+        ["Status", r.status],
+        ["Applicability", r.applicability],
+        ["Basis", r.applicabilityBasis],
+        ["Boundary", r.boundary],
+        ["Gap", r.gap],
+        ["Evidence", r.evidenceNote],
+        ["Reviewer note", r.reviewerNote],
+        ["Reviewer role", r.reviewerRole],
+        ["Reviewed on", r.reviewedOn],
+        ["Next action", r.nextAction],
+      ])}`,
+    ]),
+    ["Next test", review.nextTest],
+  ];
+}
+
+interface Section {
+  title: string;
+  note?: string;
+  paragraphs?: string[];
+  facts?: Fact[];
+  entries?: { title: string; facts: Fact[] }[];
+  bullets?: string[];
+}
+
+/** The document, once. The formatters below only decide how it is punctuated. */
+function briefingSections(snapshot: ExportSnapshot): Section[] {
+  const sections: Section[] = [];
   if (snapshot.scenario) {
-    out.push("");
-    out.push("LESSON SCENARIO (illustrative example, not an organizational fact)");
-    out.push(`  Reference month: ${snapshot.scenario.referenceMonth}`);
-    out.push(`  Capture: ${snapshot.scenario.captureAssumption}`);
-    out.push(`  Cutover month: ${snapshot.scenario.cutoverLabel} (month ${snapshot.scenario.cutoverMonth})`);
-    out.push(`  Confidentiality lifetime: ${snapshot.scenario.lifetimeMonths === "unknown" ? "unknown" : `${snapshot.scenario.lifetimeMonths} months`}`);
-    out.push(`  Capability assumption: ${snapshot.scenario.attackAssumption}`);
-    out.push(`  Planning margin (Z-X-Y): ${snapshot.scenario.planningMargin === "unknown" ? "unknown (inputs missing)" : `${snapshot.scenario.planningMargin} months`}`);
-    out.push(`  ${snapshot.scenario.cohortExplanation}`);
-    for (const limit of snapshot.scenario.limits) out.push(`  Limit: ${limit}`);
+    sections.push({
+      title: "Lesson scenario",
+      note: "An illustrative example, not a fact about any organization.",
+      facts: scenarioFacts(snapshot.scenario),
+      paragraphs: [snapshot.scenario.cohortExplanation],
+      bullets: snapshot.scenario.limits,
+    });
   }
-
-  if (snapshot.flows.length || snapshot.signingAssets.length) {
-    out.push("");
-    out.push("WORKSHEET ENTRIES");
-    for (const [i, asset] of [...snapshot.flows, ...snapshot.signingAssets].entries()) {
-      out.push(`  ${i + 1}. ${asset.label} (${asset.purpose})`);
-      out.push(`     Owner: ${asset.owner}`);
-      out.push(`     Scope: ${asset.scope}`);
-      out.push(`     Lifetime: ${asset.lifetimeMonths} months, basis: ${asset.lifetimeBasis}`);
-      out.push(`     Known algorithms: ${asset.knownAlgorithms}`);
-      out.push(`     Dependencies: ${asset.dependencies}`);
-      const evidence = asset.evidence as Array<Record<string, unknown>>;
-      if (evidence.length === 0) {
-        out.push("     Evidence: none recorded");
-      } else {
-        for (const e of evidence) {
-          out.push(`     Evidence [${e.level}] ${e.subject}${e.note ? `: ${e.note}` : ""}`);
-          if (e.nextCheck) out.push(`       Next check: ${e.nextCheck}`);
-        }
-      }
-      out.push(`     Next action: ${asset.nextAction}`);
-    }
+  const assets = [...snapshot.flows, ...snapshot.signingAssets];
+  if (assets.length) {
+    sections.push({
+      title: "Worksheet entries",
+      entries: assets.map((asset) => ({ title: `${asset.label} (${asset.purpose})`, facts: assetFacts(asset) })),
+    });
   }
-
   if (snapshot.pkiReviews.length) {
-    out.push("");
-    out.push("PRIVATE-PKI EVIDENCE REVIEW (not a compliance certificate)");
-    for (const review of snapshot.pkiReviews) {
-      out.push(`  Use case: ${review.label} (trust context: ${review.trustContext})`);
-      for (const component of review.components as Array<Record<string, unknown>>) {
-        out.push(`    Component: ${component.role} "${component.name}" evidence: ${component.evidenceLevel}`);
-      }
-      for (const requirement of review.requirements as Array<Record<string, unknown>>) {
-        out.push(`    Requirement: ${requirement.authority} status: ${requirement.status} applicability: ${requirement.applicability} gap: ${requirement.gap}`);
-      }
-      out.push(`    Next test: ${review.nextTest}`);
-    }
+    sections.push({
+      title: "Private-PKI evidence review",
+      note: "This is an evidence review record, not a compliance certificate.",
+      entries: snapshot.pkiReviews.map((review) => ({ title: String(review.label), facts: reviewFacts(review) })),
+    });
   }
-
   if (snapshot.unknowns.length) {
-    out.push("");
-    out.push("UNKNOWN AND MISSING EVIDENCE");
-    for (const u of snapshot.unknowns) out.push(`  - ${u}`);
+    sections.push({ title: "Unknown and missing evidence", bullets: snapshot.unknowns });
   }
-
   if (snapshot.actions.length) {
-    out.push("");
-    out.push("NEXT ACTIONS");
-    for (const [i, action] of snapshot.actions.entries()) {
-      out.push(`  ${i + 1}. ${action.text}${action.owner ? ` (owner: ${action.owner})` : ""}${action.targetDate ? ` [by ${action.targetDate}]` : ""}${action.done ? " [done]" : ""}`);
-    }
+    sections.push({
+      title: "Next actions",
+      bullets: snapshot.actions.map(
+        (action) =>
+          `[${action.done ? "x" : " "}] ${action.text}${action.owner ? ` (owner: ${action.owner})` : ""}${action.targetDate ? ` [by ${action.targetDate}]` : ""}`,
+      ),
+    });
   }
+  sections.push({ title: "Limitations", bullets: snapshot.limitations });
+  return sections;
+}
 
-  out.push("");
-  out.push("LIMITATIONS");
-  for (const l of snapshot.limitations) out.push(`  - ${l}`);
+export function formatBriefingText(snapshot: ExportSnapshot): string {
+  const out = [
+    "HARVESTATTACK EVIDENCE BRIEF",
+    LINE,
+    snapshot.scopeStatement,
+    "",
+    `Generated: ${snapshot.generatedAt}  Content version: ${snapshot.contentVersion}`,
+  ];
+  for (const section of briefingSections(snapshot)) {
+    out.push("", section.title.toUpperCase());
+    if (section.note) out.push(`  ${section.note}`);
+    for (const [label, value] of section.facts ?? []) out.push(`  ${label}: ${value}`);
+    for (const paragraph of section.paragraphs ?? []) out.push(`  ${paragraph}`);
+    for (const [i, entry] of (section.entries ?? []).entries()) {
+      out.push(`  ${i + 1}. ${entry.title}`);
+      for (const [label, value] of entry.facts) out.push(`     ${label}: ${value}`);
+    }
+    for (const bullet of section.bullets ?? []) out.push(`  - ${bullet}`);
+  }
   return out.join("\n");
 }
 
 export function formatBriefingMarkdown(snapshot: ExportSnapshot): string {
-  const out: string[] = [];
-  out.push("# HarvestAttack evidence brief");
-  out.push("");
-  out.push(snapshot.scopeStatement);
-  out.push("");
-  out.push(`Generated: ${snapshot.generatedAt} · Content version: \`${snapshot.contentVersion}\``);
-
-  if (snapshot.scenario) {
-    out.push("");
-    out.push("## Lesson scenario (illustrative example)");
-    out.push("");
-    out.push(`- Reference month: ${snapshot.scenario.referenceMonth}`);
-    out.push(`- Capture: ${snapshot.scenario.captureAssumption}`);
-    out.push(`- Cutover: ${snapshot.scenario.cutoverLabel} (month ${snapshot.scenario.cutoverMonth})`);
-    out.push(`- Confidentiality lifetime: ${snapshot.scenario.lifetimeMonths === "unknown" ? "unknown" : `${snapshot.scenario.lifetimeMonths} months`}`);
-    out.push(`- Capability assumption: ${snapshot.scenario.attackAssumption}`);
-    out.push(`- Planning margin (Z-X-Y): ${snapshot.scenario.planningMargin === "unknown" ? "unknown (inputs missing)" : `${snapshot.scenario.planningMargin} months`}`);
-    out.push("");
-    out.push(snapshot.scenario.cohortExplanation);
-    out.push("");
-    for (const limit of snapshot.scenario.limits) out.push(`- ${limit}`);
+  const out = [
+    "# HarvestAttack evidence brief",
+    "",
+    snapshot.scopeStatement,
+    "",
+    `Generated: ${snapshot.generatedAt} · Content version: \`${snapshot.contentVersion}\``,
+  ];
+  const facts = (list: Fact[]) => list.map(([label, value]) => `- ${label}: ${value}`);
+  for (const section of briefingSections(snapshot)) {
+    out.push("", `## ${section.title}`);
+    if (section.note) out.push("", `> ${section.note}`);
+    if (section.facts) out.push("", ...facts(section.facts));
+    for (const paragraph of section.paragraphs ?? []) out.push("", paragraph);
+    for (const entry of section.entries ?? []) out.push("", `### ${entry.title}`, "", ...facts(entry.facts));
+    if (section.bullets) out.push("", ...section.bullets.map((bullet) => `- ${bullet}`));
   }
-
-  if (snapshot.flows.length || snapshot.signingAssets.length) {
-    out.push("");
-    out.push("## Worksheet entries");
-    for (const asset of [...snapshot.flows, ...snapshot.signingAssets]) {
-      out.push("");
-      out.push(`### ${asset.label} (${asset.purpose})`);
-      out.push(`- Scope: ${asset.scope}`);
-      out.push(`- Lifetime: ${asset.lifetimeMonths} months, basis: ${asset.lifetimeBasis}`);
-      out.push(`- Known algorithms: ${asset.knownAlgorithms}`);
-      out.push(`- Dependencies: ${asset.dependencies}`);
-      out.push(`- Next action: ${asset.nextAction}`);
-    }
-  }
-
-  if (snapshot.pkiReviews.length) {
-    out.push("");
-    out.push("## Private-PKI evidence review");
-    out.push("");
-    out.push("> This is an evidence review record, not a compliance certificate.");
-    for (const review of snapshot.pkiReviews) {
-      out.push("");
-      out.push(`### ${review.label} (trust context: ${review.trustContext})`);
-      for (const component of review.components as Array<Record<string, unknown>>) {
-        out.push(`- Component **${component.role}** "${component.name}": ${component.evidenceLevel}`);
-      }
-      for (const requirement of review.requirements as Array<Record<string, unknown>>) {
-        out.push(`- Requirement **${requirement.authority}** (${requirement.status}): applicability ${requirement.applicability}, gap ${requirement.gap}`);
-      }
-      out.push(`- Next test: ${review.nextTest}`);
-    }
-  }
-
-  if (snapshot.unknowns.length) {
-    out.push("");
-    out.push("## Unknown and missing evidence");
-    for (const u of snapshot.unknowns) out.push(`- ${u}`);
-  }
-
-  if (snapshot.actions.length) {
-    out.push("");
-    out.push("## Next actions");
-    for (const action of snapshot.actions) {
-      out.push(`- [${action.done ? "x" : " "}] ${action.text}${action.owner ? ` (owner: ${action.owner})` : ""}${action.targetDate ? ` [by ${action.targetDate}]` : ""}`);
-    }
-  }
-
-  out.push("");
-  out.push("## Limitations");
-  for (const l of snapshot.limitations) out.push(`- ${l}`);
   return out.join("\n");
 }
 

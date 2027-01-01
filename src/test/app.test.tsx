@@ -37,7 +37,7 @@ function Harness({ page }: { page: Page }) {
 }
 
 function firstLedgerRow() {
-  const table = screen.getByRole("region", { name: "Item-by-item table" });
+  const table = screen.getByRole("region", { name: "Timeline as a table" });
   return within(table).getAllByRole("row")[1];
 }
 
@@ -57,7 +57,7 @@ describe("session continuity across pages", () => {
     expect(screen.getByTestId("probe-duration")).toHaveTextContent("24");
 
     // Change the assumption on the Understand page.
-    fireEvent.change(screen.getByLabelText("Migration duration"), { target: { value: "0" } });
+    fireEvent.change(screen.getByLabelText("Migration finishes"), { target: { value: "0" } });
     expect(screen.getByTestId("probe-duration")).toHaveTextContent("0");
     expect(firstLedgerRow()).toHaveTextContent("Hybrid");
 
@@ -69,7 +69,7 @@ describe("session continuity across pages", () => {
     // Return to the lesson: a fresh mount derives from the changed assumption.
     rerender(<Harness page="understand" />);
     expect(screen.getByTestId("probe-duration")).toHaveTextContent("0");
-    expect(screen.getByLabelText("Migration duration (months)")).toHaveValue(0);
+    expect(screen.getByLabelText("Migration finishes, in years")).toHaveValue(0);
     expect(firstLedgerRow()).toHaveTextContent("Hybrid");
     expect(firstLedgerRow()).not.toHaveTextContent("Classical");
   });

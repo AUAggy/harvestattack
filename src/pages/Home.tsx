@@ -5,8 +5,9 @@ import { ClaimRef } from "@/components/ClaimRef";
 import { CRYPTO_PURPOSE_LABELS, type CryptoPurpose } from "@/lib/contracts";
 import { DEFAULT_SCENARIO } from "@/state/session";
 
-// The home figure is a static slice of the lesson: default scenario, view month 0.
-const figureResult = deriveScenario(DEFAULT_SCENARIO, 0);
+// The home figure is the lesson at its opening position: the default scenario at the assumed attack.
+const ATTACK_MONTH = 60;
+const figureResult = deriveScenario(DEFAULT_SCENARIO, ATTACK_MONTH);
 
 const stackRows: { purpose: CryptoPurpose; question: string }[] = [
   {
@@ -50,7 +51,7 @@ const exits = [
   },
   {
     role: "I operate systems or services",
-    label: "Open the actions",
+    label: "Practise reading the evidence",
     to: "/act",
   },
   {
@@ -66,84 +67,79 @@ const exits = [
 ];
 
 /**
- * The landing page. A plain statement of the problem, one static slice of the
- * lesson figure, a three-stage explanation, a protection-stack preview, two
- * sourced worked examples, and role-specific exits. No forecasts, scores, or
- * vendor walls.
+ * The landing page: the problem in one sentence, the lesson figure at full
+ * width, a three-stage explanation, a protection-stack preview, two sourced
+ * worked examples, and role-specific exits.
  */
 export default function Home() {
   return (
     <div className="container px-4 py-10 sm:px-6 sm:py-14">
-      {/* Asymmetric editorial opening */}
-      <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,33rem)] lg:gap-14">
-        <header className="max-w-[68ch]">
-          <p className="text-sm font-medium uppercase tracking-wide text-link">
-            Harvest now, decrypt later
-          </p>
-          <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
-            Encrypted traffic can be recorded now and attacked later.
-          </h1>
-          <p className="mt-4 text-base leading-relaxed text-muted-foreground">
-            Someone with access to a network path can copy encrypted traffic and store it for
-            years. If computers are ever built that can break today's public-key encryption, those
-            stored copies could be opened. Post-quantum cryptography is the newer generation of
-            encryption, designed to hold up against that kind of computer. This site explains the
-            idea with one worked example, then helps you collect evidence about your own systems.
-          </p>
-          <p className="mt-5 max-w-[52ch] rounded-md bg-surface-2 p-3 text-sm leading-relaxed">
-            This tool does not inspect this connection and does not detect interception. It exists
-            to explain the scenario.
-          </p>
-          <div className="mt-5 flex flex-wrap items-center gap-3">
-            <Link
-              to="/understand"
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-            >
-              Explore the lesson
-            </Link>
-            <Link
-              to="/assess"
-              className="rounded-md border border-border bg-white px-4 py-2 text-sm font-medium hover:bg-secondary"
-            >
-              Open the worksheet
-            </Link>
-          </div>
-        </header>
+      <header>
+        <p className="text-sm font-medium uppercase tracking-wide text-link">
+          Harvest now, decrypt later
+        </p>
+        <h1 className="mt-2 max-w-[24ch] text-3xl font-bold tracking-tight sm:text-5xl">
+          Encrypted traffic can be recorded now and attacked later.
+        </h1>
+        <p className="mt-4 max-w-[62ch] text-base leading-relaxed text-muted-foreground sm:text-lg">
+          Better encryption protects what you send next. It cannot reach back and change a copy
+          someone already has.
+        </p>
+      </header>
 
-        {/* Static copied-stream figure. Hidden from assistive tech; the
-            sentence below is the plain-text equivalent. */}
-        <div className="lg:pt-4">
-          <div aria-hidden="true" className="w-full max-w-[33rem]">
-            <CohortTimeline scenario={DEFAULT_SCENARIO} result={figureResult} viewMonth={0} />
-          </div>
-          <p className="mt-2 max-w-[33rem] text-xs leading-relaxed text-muted-foreground">
-            One example stream from the lesson, copied every six months, switching from classical to
-            hybrid protection at the cutover.
-          </p>
+      <div className="mt-8">
+        <CohortTimeline scenario={DEFAULT_SCENARIO} result={figureResult} viewMonth={ATTACK_MONTH} />
+        <p className="sr-only">
+          In this example the switch to hybrid protection finishes in Year 2 and an attack is assumed
+          in Year 5. The {figureResult.overlapCount} items sent before the switch keep their classical
+          protection and are exposed. Items sent after it are not.
+        </p>
+      </div>
+
+      <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,68ch)_auto] lg:items-end lg:justify-between">
+        <p className="max-w-[68ch] leading-relaxed text-muted-foreground">
+          Someone with access to a network path can copy encrypted traffic and store it for years.
+          If computers are ever built that can break today's public-key encryption, those stored
+          copies could be opened. Post-quantum cryptography is the newer generation of encryption,
+          designed to hold up against that kind of computer. This site explains the idea with one
+          worked example, then helps you collect evidence about your own systems.
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            to="/understand"
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            Change the example
+          </Link>
+          <Link
+            to="/assess"
+            className="rounded-md border border-border bg-white px-4 py-2 text-sm font-medium hover:bg-secondary"
+          >
+            Open the worksheet
+          </Link>
         </div>
       </div>
 
       <div className="mt-14 space-y-14 sm:mt-16 sm:space-y-16">
         {/* Three stages as one continuous explanation */}
-        <section aria-labelledby="how-heading" className="max-w-[68ch]">
+        <section aria-labelledby="how-heading">
           <h2 id="how-heading" className="text-xl font-semibold tracking-tight sm:text-2xl">
             How the problem unfolds
           </h2>
-          <ol className="ml-4 mt-6 space-y-8 border-l border-border pl-8">
+          <ol className="mt-6 grid gap-8 lg:grid-cols-3">
             {steps.map((step, index) => (
-              <li key={step.title} className="relative">
-                <span className="absolute -left-[46px] top-0 flex h-7 w-7 items-center justify-center rounded-full border border-border bg-white text-sm font-semibold">
-                  {index + 1}
-                </span>
-                <h3 className="font-semibold">{step.title}</h3>
-                <p className="mt-1 leading-relaxed text-muted-foreground">{step.body}</p>
+              <li key={step.title} className="border-t-2 border-foreground/80 pt-3">
+                <h3 className="font-semibold">
+                  {index + 1}. {step.title}
+                </h3>
+                <p className="mt-1 max-w-[60ch] leading-relaxed text-muted-foreground">{step.body}</p>
               </li>
             ))}
           </ol>
         </section>
 
         {/* Protection-stack preview */}
-        <section aria-labelledby="stack-heading" className="max-w-3xl">
+        <section aria-labelledby="stack-heading">
           <h2 id="stack-heading" className="text-xl font-semibold tracking-tight sm:text-2xl">
             Four jobs, four questions
           </h2>
@@ -153,11 +149,11 @@ export default function Home() {
             needs its own evidence. (A "hop" below is one leg of a connection, such as browser to
             CDN or CDN to server.)
           </p>
-          <ul className="mt-6 divide-y divide-border rounded-lg border border-border bg-white">
+          <ul className="mt-6 divide-y divide-border border-y border-border">
             {stackRows.map((row) => (
               <li
                 key={row.purpose}
-                className="grid gap-1 p-4 sm:grid-cols-[minmax(0,14rem)_1fr] sm:gap-4"
+                className="grid gap-1 py-4 sm:grid-cols-[minmax(0,14rem)_1fr] sm:gap-4"
               >
                 <span className="text-sm font-semibold">
                   {CRYPTO_PURPOSE_LABELS[row.purpose]}
@@ -171,7 +167,7 @@ export default function Home() {
         </section>
 
         {/* Two sourced worked examples instead of a vendor wall */}
-        <section aria-labelledby="examples-heading" className="max-w-3xl">
+        <section aria-labelledby="examples-heading">
           <h2 id="examples-heading" className="text-xl font-semibold tracking-tight sm:text-2xl">
             What a capability does not prove
           </h2>
@@ -179,8 +175,8 @@ export default function Home() {
             Vendor announcements are real evidence, but only about the thing they name. Two
             examples:
           </p>
-          <div className="mt-6 grid gap-4 sm:grid-cols-2">
-            <div className="rounded-lg border border-border bg-white p-4">
+          <div className="mt-6 grid gap-8 sm:grid-cols-2">
+            <div className="max-w-[60ch] border-t-2 border-foreground/80 pt-3">
               <h3 className="text-sm font-semibold">Hybrid key agreement in OpenSSL 3.5</h3>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
                 OpenSSL 3.5 includes ML-KEM and enables hybrid post-quantum key agreement in TLS
@@ -189,7 +185,7 @@ export default function Home() {
                 because applications choose their own TLS stack and configuration.
               </p>
             </div>
-            <div className="rounded-lg border border-border bg-white p-4">
+            <div className="max-w-[60ch] border-t-2 border-foreground/80 pt-3">
               <h3 className="text-sm font-semibold">ML-DSA signing in AWS KMS</h3>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
                 AWS KMS documents ML-DSA key specifications for signing and verification{" "}
@@ -202,11 +198,11 @@ export default function Home() {
         </section>
 
         {/* Role-specific exits */}
-        <section aria-labelledby="exits-heading" className="max-w-3xl">
+        <section aria-labelledby="exits-heading">
           <h2 id="exits-heading" className="text-xl font-semibold tracking-tight sm:text-2xl">
             Where do you want to start?
           </h2>
-          <ul className="mt-6 grid gap-3 sm:grid-cols-2">
+          <ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {exits.map((exit) => (
               <li
                 key={exit.to}

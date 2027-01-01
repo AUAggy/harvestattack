@@ -21,10 +21,11 @@ jobs:
       - run: npm test
       - name: Content registry validation
         run: npx vitest run src/content src/domain
+      # The build also prerenders every page and fails on an empty page, a repeated title, or an inline style.
       - run: npm run build
       - name: Built output has no retired forecast machinery
         run: |
-          ! grep -rEni "qubitProgress|getEncryptionStatus|getDecryptionProgress|brokenAt|vulnerableAt|riskScore|readinessScore|you are [0-9]+% ready" dist/assets/*.js
+          ! grep -rEni "qubitProgress|getEncryptionStatus|getDecryptionProgress|brokenAt|vulnerableAt|riskScore|readinessScore|you are [0-9]+% ready" dist/assets/*.js dist/*.html
       - uses: actions/upload-artifact@v4
         with:
           name: dist

@@ -4,45 +4,31 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HarvestAttack: Understand Recorded Traffic and Post-Quantum Migration</title>
-  <meta name="description"
-    content="An educational tool about harvest-now-decrypt-later: how recorded encrypted traffic can be attacked later, how migration changes protection for later transmissions, and how to collect evidence and plan next tests." />
-  <link rel="canonical" href="https://harvestattack.com/" />
+  <!--page-head-->
   <meta name="theme-color" content="#FAF9F5" />
+  <link rel="preload" href="/fonts/DMSans-Variable.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
   <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <link rel="manifest" href="/manifest.json" />
 
-  <!-- Open Graph / Facebook -->
+  <!-- Shared by every page. scripts/prerender.mjs fills in page-head: title, description, canonical, and per-page share tags. -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="HarvestAttack" />
-  <meta property="og:url" content="https://harvestattack.com/" />
   <meta property="og:locale" content="en_US" />
-  <meta property="og:title" content="HarvestAttack: Understand Recorded Traffic and Post-Quantum Migration" />
-  <meta property="og:description"
-    content="Learn how recorded encrypted traffic can be attacked later, why migration protects later transmissions but not recorded copies, and what evidence to collect next. No forecasts, no risk scores." />
   <meta property="og:image" content="https://harvestattack.com/og-1200x630.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt"
-    content="Screenshot of the HarvestAttack home page: a headline explaining that encrypted traffic can be recorded now and attacked later, beside a timeline of items sent with classical and hybrid protection." />
+    content="The HarvestAttack headline, Encrypted traffic can be recorded now and attacked later, above a timeline: four striped bars sent before a switch to hybrid protection, marked These 4 copies never change, and solid bars sent after it." />
 
-  <!-- Twitter -->
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="HarvestAttack: Understand Recorded Traffic and Post-Quantum Migration" />
-  <meta name="twitter:description"
-    content="An evidence-led lesson on harvest-now-decrypt-later: capture assumptions, migration cutovers, confidentiality lifetimes, and next actions." />
-  <meta name="twitter:image" content="https://harvestattack.com/og-1200x630.png" />
-  <meta name="twitter:image:alt"
-    content="Screenshot of the HarvestAttack home page: a headline explaining that encrypted traffic can be recorded now and attacked later, beside a timeline of items sent with classical and hybrid protection." />
 
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@type": "WebSite",
       "name": "HarvestAttack",
-      "alternateName": "HarvestAttack: Recorded Traffic and Migration Lesson",
       "url": "https://harvestattack.com/",
       "description": "An educational site about harvest-now-decrypt-later: how recorded encrypted traffic can be attacked later, how post-quantum migration protects later transmissions, and how to collect evidence about your own systems. No forecasts, no risk scores, no data collection.",
       "inLanguage": "en"

@@ -13,3 +13,7 @@ Object.defineProperty(window, "matchMedia", {
     dispatchEvent: () => {},
   }),
 });
+
+// jsdom has no layout, so it does not implement scrolling.
+window.scrollTo = () => {};
+Element.prototype.scrollIntoView = () => {};

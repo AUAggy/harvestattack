@@ -1,11 +1,6 @@
 import { Link } from "react-router-dom";
-import {
-  CONTENT_DATE,
-  claims,
-  isActiveClaim,
-  isReviewOverdue,
-  type Claim,
-} from "@/content/claims";
+import { claims, isActiveClaim, type Claim } from "@/content/claims";
+import { REPORT_EMAIL, REPORT_MAILTO } from "@/lib/contact";
 import { getSource, type Source, type SourceType } from "@/content/sources";
 
 const PURPOSE_ORDER: Claim["purpose"][] = [
@@ -39,24 +34,10 @@ const groups = PURPOSE_ORDER.map((purpose) => ({
     .filter((claim) => claim.purpose === purpose)
     .sort(
       (a, b) =>
-        a.reviewDueDate.localeCompare(b.reviewDueDate) || a.id.localeCompare(b.id)
+        // Current claims first, then the ones kept for history.
+        Number(!isActiveClaim(a)) - Number(!isActiveClaim(b)) || a.id.localeCompare(b.id)
     ),
 })).filter((group) => group.items.length > 0);
-
-function ReviewBadge({ claim }: { claim: Claim }) {
-  if (isReviewOverdue(claim, CONTENT_DATE)) {
-    return (
-      <span className="inline-block rounded border border-caution/50 bg-caution/10 px-2 py-0.5 text-xs font-medium text-caution">
-        Review overdue; last checked {claim.reviewedDate}
-      </span>
-    );
-  }
-  return (
-    <span className="inline-block rounded border border-border bg-surface-1 px-2 py-0.5 text-xs text-muted-foreground">
-      Checked {claim.reviewedDate}
-    </span>
-  );
-}
 
 function ClaimState({ claim }: { claim: Claim }) {
   if (isActiveClaim(claim)) return null;
@@ -64,7 +45,15 @@ function ClaimState({ claim }: { claim: Claim }) {
     <p className="mt-3 rounded border border-border bg-surface-1 px-3 py-2 text-sm text-muted-foreground">
       {claim.withdrawn
         ? "Withdrawn. This statement is known wrong or no longer supported; it is kept here for history only."
-        : `Superseded by ${claim.supersededBy}. See that claim's record for the current statement.`}
+        : (
+          <>
+            Superseded. Kept here for history. The current statement is{" "}
+            <a href={`#claim-${claim.supersededBy}`} className="text-link underline underline-offset-2">
+              claim-{claim.supersededBy}
+            </a>
+            .
+          </>
+        )}
     </p>
   );
 }
@@ -84,7 +73,7 @@ function SourceRow({ source }: { source: Source }) {
       <ul className="mt-1 space-y-0.5 text-sm text-muted-foreground">
         <li>Reference: {source.reference}</li>
         {source.versionDate && <li>Version date: {source.versionDate}</li>}
-        <li>Checked by a maintainer on {source.checkedDate}</li>
+        <li>Source last opened on {source.checkedDate}</li>
         {source.accessLimitation && <li>Access note: {source.accessLimitation}</li>}
       </ul>
     </li>
@@ -95,7 +84,7 @@ function ClaimCard({ claim }: { claim: Claim }) {
   return (
     <article
       id={`claim-${claim.id}`}
-      className="scroll-mt-20 rounded-lg border border-border bg-card p-6"
+      className="scroll-mt-20 border-t border-border pt-5"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 className="font-mono text-sm font-semibold">claim-{claim.id}</h3>
@@ -128,12 +117,7 @@ function ClaimCard({ claim }: { claim: Claim }) {
         Applicability: {claim.applicability}
       </p>
 
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <ReviewBadge claim={claim} />
-        <span className="text-sm text-muted-foreground">
-          Review due {claim.reviewDueDate}
-        </span>
-      </div>
+      <p className="mt-2 text-sm text-muted-foreground">Checked on {claim.reviewedDate}</p>
 
       <ClaimState claim={claim} />
     </article>
@@ -146,37 +130,30 @@ export default function Sources() {
       <h1 className="text-3xl font-bold">Sources and claim status</h1>
 
       <p className="mt-4 text-muted-foreground">
-        Every claim on this site is one narrow statement, never bigger than its
-        source supports. Each claim carries its own record: the sources it rests
-        on, when a maintainer last re-read those sources, and when the next
-        review is due. Freshness is per-claim on purpose. A single
-        site-wide "fact-checked" badge would hide the difference between a final
-        standard and a vendor page that can change without notice. To report an
-        error, include the claim id (for example, claim-fips-203-final) so the
-        correction can be traced to its record. Please do not send private system
-        details; this site does not inspect your systems and cannot protect
-        material you send.
+        Every claim on this site is one narrow statement, never bigger than its source supports.
+        Each record shows its sources and the date we last checked the statement against them. The
+        world may have changed since that date, so open the source before you rely on a claim.
+      </p>
+
+      <p className="mt-4 text-muted-foreground">
+        Found a mistake? Write to{" "}
+        <a href={REPORT_MAILTO} className="text-link underline underline-offset-2">
+          {REPORT_EMAIL}
+        </a>{" "}
+        and include the claim id, for example claim-fips-203-final. Please leave out private system
+        details.
       </p>
 
       {groups.map((group) => (
         <section key={group.purpose} className="mt-12">
           <h2 className="text-xl font-semibold">{group.label}</h2>
-          <div className="mt-4 space-y-6">
+          <div className="mt-4 space-y-8">
             {group.items.map((claim) => (
               <ClaimCard key={claim.id} claim={claim} />
             ))}
           </div>
         </section>
       ))}
-
-      <p className="mt-12 border-t border-border pt-6 text-sm text-muted-foreground">
-        Vendor and policy claims are re-reviewed quarterly. Corrections and
-        release notes are recorded on the{" "}
-        <Link to="/updates" className="text-link underline underline-offset-2">
-          updates page
-        </Link>
-        .
-      </p>
     </div>
   );
 }

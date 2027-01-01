@@ -3,7 +3,8 @@
  *
  * This module is deterministic and framework-independent. It contains no
  * browser APIs, no timers, no random data, and no UI. Everything here derives
- * from explicit month offsets relative to a fixed reference month.
+ * from month offsets relative to the start of the example (Year 0). Year 0 is
+ * not a calendar date, so the lesson never goes out of date.
  *
  * Teaching boundary:
  * - A cohort is one illustrative item transmitted in a given month, not a
@@ -14,20 +15,18 @@
  *   forecast. "No assumed attack within this horizon" is a bounded case.
  */
 
-/** Fixed reference month for all scenarios. Month offset 0 means this month. */
-export const REFERENCE_MONTH = { year: 2026, month: 1 } as const;
-
 /** Cohort markers are generated at this step, in months. */
 export const COHORT_STEP_MONTHS = 6;
 
-/** Scenario input bounds. Values outside the bounds are clamped by validate. */
+/** Scenario input bounds, in months. Values outside the bounds are clamped by validateScenario. */
 export const SCENARIO_BOUNDS = {
   migrationStartMonth: { min: 0, max: 120 },
   migrationDurationMonths: { min: 0, max: 120 },
+  confidentialityLifetimeMonths: { min: 6, max: 480 },
   horizonMonths: { min: 24, max: 480 },
   /** Historical cohorts reach back this far when explicitly included. */
   historyBackMonths: 24,
-  defaultHorizonMonths: 240,
+  defaultHorizonMonths: 120,
 } as const;
 
 /** Three-valued result: the model never collapses "unknown" into "no". */
@@ -55,7 +54,7 @@ export type AttackAssumption =
   | { kind: "unknown" };
 
 export interface ScenarioInputs {
-  /** Month the migration starts, offset from the reference month. */
+  /** Month the migration starts, offset from the start of the example. */
   migrationStartMonth: number;
   /** Months from migration start until cutover for the illustrated path. */
   migrationDurationMonths: number;
@@ -65,7 +64,7 @@ export interface ScenarioInputs {
   attackAssumption: AttackAssumption;
   /** Assume the illustrated path was recorded by an attacker with access. */
   assumeCapture: boolean;
-  /** Include illustrative cohorts transmitted before the reference month. */
+  /** Include illustrative cohorts transmitted before Year 0. */
   includeHistoricalCohorts: boolean;
   /** View horizon in months. Outside this is outside the model, never "safe". */
   horizonMonths: number;
@@ -124,41 +123,47 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(value)));
 }
 
-/** Validate and normalize scenario inputs. Returns a safe copy with clamps applied. */
-export function validateScenario(inputs: ScenarioInputs): {
-  ok: boolean;
-  issues: string[];
-  value: ScenarioInputs;
-} {
-  const issues: string[] = [];
+/** Clamp, or use the fallback when the value is not a finite number at all. */
+function bounded(value: unknown, range: { min: number; max: number }, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? clamp(value, range.min, range.max) : fallback;
+}
+
+/**
+ * Return a scenario that is always inside the model bounds. The session calls
+ * this on every change and on anything restored from storage, so it accepts
+ * incomplete or damaged input.
+ */
+export function validateScenario(inputs: Partial<ScenarioInputs>, fallback: ScenarioInputs): ScenarioInputs {
   const b = SCENARIO_BOUNDS;
-  const start = clamp(inputs.migrationStartMonth, b.migrationStartMonth.min, b.migrationStartMonth.max);
-  const duration = clamp(inputs.migrationDurationMonths, b.migrationDurationMonths.min, b.migrationDurationMonths.max);
-  const horizon = clamp(inputs.horizonMonths, b.horizonMonths.min, b.horizonMonths.max);
-  if (start !== inputs.migrationStartMonth) issues.push("Migration start was adjusted to the model bounds.");
-  if (duration !== inputs.migrationDurationMonths) issues.push("Migration duration was adjusted to the model bounds.");
-  if (horizon !== inputs.horizonMonths) issues.push("Horizon was adjusted to the model bounds.");
-  if (inputs.attackAssumption.kind === "assumed") {
-    const q = clamp(inputs.attackAssumption.month, b.historyBackMonths, horizon);
-    if (q !== inputs.attackAssumption.month) {
-      issues.push("The assumed capability month was adjusted to the model horizon.");
-    }
-    return {
-      ok: issues.length === 0,
-      issues,
-      value: {
-        ...inputs,
-        migrationStartMonth: start,
-        migrationDurationMonths: duration,
-        horizonMonths: horizon,
-        attackAssumption: { kind: "assumed", month: q },
-      },
-    };
+  const horizonMonths = bounded(inputs.horizonMonths, b.horizonMonths, fallback.horizonMonths);
+
+  const lifetime = inputs.confidentialityLifetimeMonths;
+  let confidentialityLifetimeMonths = fallback.confidentialityLifetimeMonths;
+  if (lifetime?.kind === "unknown") confidentialityLifetimeMonths = unknown();
+  if (lifetime?.kind === "known") {
+    confidentialityLifetimeMonths = known(bounded(lifetime.value, b.confidentialityLifetimeMonths, 120));
   }
+
+  const attack = inputs.attackAssumption;
+  let attackAssumption = fallback.attackAssumption;
+  if (attack?.kind === "unknown" || attack?.kind === "none-within-horizon") attackAssumption = { kind: attack.kind };
+  if (attack?.kind === "assumed") {
+    const range = { min: -b.historyBackMonths, max: horizonMonths };
+    attackAssumption = { kind: "assumed", month: bounded(attack.month, range, Math.min(60, horizonMonths)) };
+  }
+
   return {
-    ok: issues.length === 0,
-    issues,
-    value: { ...inputs, migrationStartMonth: start, migrationDurationMonths: duration, horizonMonths: horizon },
+    migrationStartMonth: bounded(inputs.migrationStartMonth, b.migrationStartMonth, fallback.migrationStartMonth),
+    migrationDurationMonths: bounded(
+      inputs.migrationDurationMonths,
+      b.migrationDurationMonths,
+      fallback.migrationDurationMonths,
+    ),
+    confidentialityLifetimeMonths,
+    attackAssumption,
+    assumeCapture: inputs.assumeCapture ?? fallback.assumeCapture,
+    includeHistoricalCohorts: inputs.includeHistoricalCohorts ?? fallback.includeHistoricalCohorts,
+    horizonMonths,
   };
 }
 
@@ -210,7 +215,11 @@ export function deriveScenario(inputs: ScenarioInputs, viewMonth: number): Scena
     let attackableUnderAssumption: ThreeValue = "unknown";
     let preArrivalOverlap: ThreeValue = "unknown";
 
-    if (cohort.protection === "hybrid") {
+    if (!inputs.assumeCapture) {
+      // Nothing was recorded in this example, so there is no copy to attack later.
+      attackableUnderAssumption = "no";
+      preArrivalOverlap = "no";
+    } else if (cohort.protection === "hybrid") {
       // No attack on the PQ component is modeled in this scenario.
       attackableUnderAssumption = "no";
       preArrivalOverlap = "no";
@@ -263,15 +272,16 @@ export function deriveScenario(inputs: ScenarioInputs, viewMonth: number): Scena
   };
 }
 
-const MONTH_NAMES = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-] as const;
+/** Years to one decimal place, without a trailing ".0". */
+const years = (months: number): string => String(Math.round((months / 12) * 10) / 10);
 
-/** Format a month offset for display, e.g. "Jan 2026". Pure and timezone-free. */
+/** Format a month offset as a point in the example, e.g. "Year 2" or "Year 2.5". */
 export function formatMonth(offset: number): string {
-  const totalMonths = REFERENCE_MONTH.year * 12 + (REFERENCE_MONTH.month - 1) + Math.round(offset);
-  const year = Math.floor(totalMonths / 12);
-  const month = totalMonths % 12;
-  return `${MONTH_NAMES[month]} ${year}`;
+  return `Year ${years(offset)}`;
+}
+
+/** Format a length of time, e.g. "6 months", "1 year", or "2.5 years". */
+export function formatDuration(months: number): string {
+  if (Math.abs(months) < 12) return `${months} ${months === 1 ? "month" : "months"}`;
+  return `${years(months)} ${months === 12 ? "year" : "years"}`;
 }
