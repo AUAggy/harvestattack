@@ -24,7 +24,7 @@ It is written for four kinds of visitor: people new to the topic, people who ope
 - It does not predict when or whether a cryptographically relevant quantum computer will exist.
 - It does not produce risk scores, readiness percentages, or compliance verdicts.
 - It does not inspect your connection, scan your systems, or detect interception.
-- It does not collect data. There are no analytics or trackers in the code, and nothing you type leaves your browser unless you export it. Saving to the device is off by default; if you turn it on, the copy in local storage is unencrypted.
+- It does not collect what you type. Your entries stay in your browser unless you export them. Cloudflare Web Analytics counts page visits and load times, with the page address, referring site, country, browser, and device type. Saving to the device is off by default; if you turn it on, the copy in local storage is unencrypted.
 
 The previous version of this site was a simulator with projected qubit counts, a decryption-progress meter, and forecast dates for when specific algorithms would break. It presented estimates as facts. It was withdrawn on 2026-10-15. This repository is the rebuild.
 

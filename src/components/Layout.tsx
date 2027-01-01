@@ -197,6 +197,9 @@ export default function Layout() {
             Each claim shows the date it was last checked. For real security decisions, consult a qualified professional who knows
             your systems.
           </p>
+          <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+            Cloudflare counts page visits. What you type in the worksheet is never sent.
+          </p>
         </div>
       </footer>
     </div>

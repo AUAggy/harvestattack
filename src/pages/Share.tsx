@@ -388,7 +388,7 @@ function Briefing() {
               <div className="mt-3 rounded-lg border border-border bg-white p-6">
                 <p className="text-sm leading-relaxed">
                   No preview yet. Choose what the brief contains, then press Generate preview.
-                  Nothing is sent anywhere: the brief is built in this browser.
+                  The brief is built in this browser and is not sent anywhere.
                 </p>
                 {nothingSelected && (
                   <div className="mt-4 border-t border-border pt-4">

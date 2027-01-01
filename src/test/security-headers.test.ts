@@ -42,4 +42,11 @@ describe("security headers (public/_headers)", () => {
     expect(csp).not.toContain("unsafe-eval");
     expect(csp).not.toContain("http:");
   });
+
+  it("allows one outside host, for the Cloudflare Web Analytics script only", () => {
+    const csp = header("Content-Security-Policy") ?? "";
+    expect(csp).toContain("script-src 'self' https://static.cloudflareinsights.com;");
+    expect(csp).toContain("connect-src 'self';");
+    expect(csp.match(/https:/g)).toHaveLength(1);
+  });
 });

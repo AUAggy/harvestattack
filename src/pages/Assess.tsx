@@ -1530,7 +1530,7 @@ export default function Assess() {
             Your worksheet is empty
           </h2>
           <p className="mt-2 max-w-[72ch] text-sm leading-relaxed text-muted-foreground">
-            Nothing is recorded yet, and nothing leaves this browser. A suggested first step:
+            Nothing is recorded yet, and what you enter stays in this browser. A suggested first step:
             choose Review a confidentiality flow above, then select New confidentiality flow and
             describe one connection whose data must stay confidential for years. Leave unknown
             fields blank; the worksheet turns them into the next evidence to collect.
